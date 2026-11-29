@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Bartek-LiftUp — VBT Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg: #14171A;
+    --surface: #1C2024;
+    --surface-2: #22262B;
+    --line: #2E3338;
+    --text: #ECEAE4;
+    --text-dim: #8B9096;
+    --zone-fast: #2F6FED;
+    --zone-mid: #FFB020;
+    --zone-slow: #E8462F;
+    --radius: 14px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:'Inter',sans-serif;
+    min-height:100vh;
+    padding:20px 16px 60px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .wrap{max-width:520px;margin:0 auto;}
+
+  header{
+    display:flex;justify-content:space-between;align-items:center;
+    margin-bottom:22px;
+  }
+  .brand{display:flex;flex-direction:column;line-height:1.1;}
+  .brand .eyebrow{
+    font-family:'IBM Plex Mono',monospace;
+    font-size:11px;letter-spacing:.14em;color:var(--text-dim);
+    text-transform:uppercase;
+  }
+  .brand .name{font-family:'Oswald',sans-serif;font-size:22px;font-weight:600;}
+
+  button{
+    font-family:'Inter',sans-serif;
+    border:none;border-radius:10px;cursor:pointer;
+    font-weight:600;letter-spacing:.01em;
+  }
+  #connectBtn{
+    background:var(--zone-fast);color:#fff;
+    padding:11px 18px;font-size:14px;
+    transition:opacity .15s ease;
+  }
+  #connectBtn:active{opacity:.8;}
+  #connectBtn.connected{background:var(--surface-2);color:var(--text);border:1px solid var(--line);}
+
+  .status-row{
+    display:flex;align-items:center;gap:8px;
+    font-family:'IBM Plex Mono',monospace;font-size:12.5px;color:var(--text-dim);
+    margin-bottom:18px;
+  }
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--zone-slow);flex-shrink:0;}
+  .dot.online{background:var(--zone-fast);box-shadow:0 0 0 3px rgba(47,111,237,.2);}
+
+  .hero{
+    background:var(--surface);
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    padding:26px 20px 20px;
+    margin-bottom:16px;
+  }
+  .hero-top{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:4px;}
+  .rep-label{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.14em;color:var(--text-dim);text-transform:uppercase;}
+  .rep-count{
+    font-family:'Oswald',sans-serif;font-weight:700;
+    font-size:76px;line-height:1;letter-spacing:-.01em;
+  }
+  .metrics{display:flex;gap:24px;margin-top:14px;}
+  .metric{flex:1;}
+  .metric .k{font-family:'IBM Plex Mono',monospace;font-size:10.5px;color:var(--text-dim);letter-spacing:.1em;text-transform:uppercase;}
+  .metric .v{font-family:'IBM Plex Mono',monospace;font-size:22px;font-weight:600;margin-top:2px;}
+  .metric .v.fast{color:var(--zone-fast);}
+  .metric .v.mid{color:var(--zone-mid);}
+  .metric .v.slow{color:var(--zone-slow);}
+
+  .panel{
+    background:var(--surface);border:1px solid var(--line);
+    border-radius:var(--radius);padding:18px 16px;margin-bottom:16px;
+  }
+  .panel h2{
+    font-family:'Oswald',sans-serif;font-weight:500;font-size:14px;
+    letter-spacing:.04em;text-transform:uppercase;color:var(--text-dim);
+    margin:0 0 4px;
+  }
+  .panel .hint{font-size:11.5px;color:var(--text-dim);margin-bottom:12px;}
+  .chart-box{height:190px;position:relative;}
+
+  .controls{display:flex;gap:10px;margin-bottom:16px;}
+  select{
+    flex:1;background:var(--surface-2);color:var(--text);
+    border:1px solid var(--line);border-radius:10px;
+    padding:11px 12px;font-family:'Inter',sans-serif;font-size:14px;
+  }
+  #resetBtn{
+    background:var(--surface-2);color:var(--text);border:1px solid var(--line);
+    padding:11px 18px;font-size:14px;
+  }
+  #resetBtn:active{background:var(--zone-slow);border-color:var(--zone-slow);}
+  #saveSetBtn{
+    width:100%;background:var(--zone-fast);color:#fff;
+    padding:13px;font-size:14.5px;margin-bottom:20px;
+  }
+  #saveSetBtn:disabled{background:var(--surface-2);color:var(--text-dim);}
+
+  .history-item{
+    display:flex;justify-content:space-between;align-items:center;
+    padding:12px 0;border-bottom:1px solid var(--line);
+    font-size:13.5px;
+  }
+  .history-item:last-child{border-bottom:none;}
+  .history-item .left{display:flex;flex-direction:column;gap:2px;}
+  .history-item .ex{font-weight:600;}
+  .history-item .date{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--text-dim);}
+  .history-item .right{font-family:'IBM Plex Mono',monospace;text-align:right;color:var(--text-dim);}
+  .history-item .right b{color:var(--text);}
+  .empty{color:var(--text-dim);font-size:13px;text-align:center;padding:20px 0;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="brand">
+      <span class="eyebrow">VBT Tracker</span>
+      <span class="name">Bartek-LiftUp</span>
+    </div>
+    <button id="connectBtn">Połącz</button>
+  </header>
+
+  <div class="status-row">
+    <span class="dot" id="statusDot"></span>
+    <span id="statusText">Rozłączono</span>
+  </div>
+
+  <div class="hero">
+    <div class="hero-top">
+      <span class="rep-label">Powtórzenia</span>
+    </div>
+    <div class="rep-count" id="repCount">0</div>
+    <div class="metrics">
+      <div class="metric">
+        <div class="k">Ostatnia prędkość</div>
+        <div class="v" id="lastVelocity">—</div>
+      </div>
+      <div class="metric">
+        <div class="k">Czas ruchu</div>
+        <div class="v" id="lastDuration">—</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Prędkość na powtórzenie</h2>
+    <div class="hint">Wolniejszy ruch = wyższy słupek. Kolor pokazuje narastające zmęczenie.</div>
+    <div class="chart-box"><canvas id="velChart"></canvas></div>
+  </div>
+
+  <div class="controls">
+    <select id="exerciseSelect">
+      <option value="Zarzut">Zarzut</option>
+      <option value="Wyciskanie">Wyciskanie na ławce</option>
+      <option value="Przysiad">Przysiad ze sztangą</option>
+    </select>
+    <button id="resetBtn">Reset serii</button>
+  </div>
+
+  <button id="saveSetBtn" disabled>Zapisz serię do historii</button>
+
+  <div class="panel">
+    <h2>Historia treningów</h2>
+    <div id="historyList"><div class="empty">Brak zapisanych serii</div></div>
+  </div>
+
+</div>
+
+<script>
+const SERVICE_UUID = "19b10000-e8f2-537e-4f6c-d104768a1214";
+const DATA_CHAR_UUID = "19b10001-e8f2-537e-4f6c-d104768a1214";
+const CONTROL_CHAR_UUID = "19b10002-e8f2-537e-4f6c-d104768a1214";
+
+let device, dataChar, controlChar;
+let currentSetReps = []; // {rep, velocity, durationMs}
+let dbPromise = openDB();
+
+const connectBtn = document.getElementById('connectBtn');
+const statusDot = document.getElementById('statusDot');
+const statusText = document.getElementById('statusText');
+const repCountEl = document.getElementById('repCount');
+const lastVelocityEl = document.getElementById('lastVelocity');
+const lastDurationEl = document.getElementById('lastDuration');
+const resetBtn = document.getElementById('resetBtn');
+const saveSetBtn = document.getElementById('saveSetBtn');
+const exerciseSelect = document.getElementById('exerciseSelect');
+const historyList = document.getElementById('historyList');
+
+// --- IndexedDB ---
+function openDB(){
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('vbt-tracker-db', 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('sets')) {
+        db.createObjectStore('sets', { keyPath: 'id', autoIncrement: true });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function saveSetToDB(setData){
+  const db = await dbPromise;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('sets', 'readwrite');
+    tx.objectStore('sets').add(setData);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function loadHistory(){
+  const db = await dbPromise;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('sets', 'readonly');
+    const req = tx.objectStore('sets').getAll();
+    req.onsuccess = () => resolve(req.result.reverse());
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function renderHistory(){
+  const sets = await loadHistory();
+  if (sets.length === 0){
+    historyList.innerHTML = '<div class="empty">Brak zapisanych serii</div>';
+    return;
+  }
+  historyList.innerHTML = sets.map(s => {
+    const avg = (s.reps.reduce((a,r)=>a+r.velocity,0) / s.reps.length).toFixed(2);
+    const date = new Date(s.timestamp);
+    const dateStr = date.toLocaleDateString('pl-PL') + ' ' + date.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});
+    return `<div class="history-item">
+      <div class="left">
+        <span class="ex">${s.exercise}</span>
+        <span class="date">${dateStr}</span>
+      </div>
+      <div class="right"><b>${s.reps.length}</b> powt. · śr. ${avg} m/s</div>
+    </div>`;
+  }).join('');
+}
+
+// --- Wykres ---
+const ctx = document.getElementById('velChart').getContext('2d');
+const chart = new Chart(ctx, {
+  type: 'bar',
+  data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderRadius: 4, maxBarThickness: 34 }] },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    animation: { duration: 200 },
+    plugins: { legend: { display:false }, tooltip: {
+      callbacks: { label: (item) => item.raw.actualV.toFixed(2) + ' m/s' }
+    }},
+    scales: {
+      x: { grid:{display:false}, ticks:{color:'#8B9096', font:{family:'IBM Plex Mono', size:10}} },
+      y: { display:false, beginAtZero:true }
+    }
+  }
+});
+
+const REF_MAX_V = 1.4; // punkt odniesienia "szybki" ruch, m/s - do dostrojenia po testach
+
+function zoneColor(v){
+  if (v >= 0.8) return getComputedStyleColor('--zone-fast');
+  if (v >= 0.4) return getComputedStyleColor('--zone-mid');
+  return getComputedStyleColor('--zone-slow');
+}
+function getComputedStyleColor(varName){
+  return getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+}
+function velocityClass(v){
+  if (v >= 0.8) return 'fast';
+  if (v >= 0.4) return 'mid';
+  return 'slow';
+}
+
+function addRepToChart(repNum, velocity){
+  const barValue = Math.max(0.05, REF_MAX_V - Math.abs(velocity));
+  chart.data.labels.push('#'+repNum);
+  chart.data.datasets[0].data.push({ y: barValue, actualV: Math.abs(velocity) });
+  chart.data.datasets[0].backgroundColor.push(zoneColor(Math.abs(velocity)));
+  // Chart.js bar needs plain numbers in data array with parsing off, use parsing:false trick:
+  chart.data.datasets[0].data[chart.data.datasets[0].data.length-1] = barValue;
+  chart.data.datasets[0].data.__actual = chart.data.datasets[0].data.__actual || [];
+  if (chart.data.labels.length > 20){
+    chart.data.labels.shift();
+    chart.data.datasets[0].data.shift();
+    chart.data.datasets[0].backgroundColor.shift();
+  }
+  chart.update();
+}
+
+function resetChart(){
+  chart.data.labels = [];
+  chart.data.datasets[0].data = [];
+  chart.data.datasets[0].backgroundColor = [];
+  chart.update();
+}
+
+// --- Web Bluetooth ---
+connectBtn.addEventListener('click', async () => {
+  if (device && device.gatt.connected){
+    device.gatt.disconnect();
+    return;
+  }
+  try{
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [SERVICE_UUID] }]
+    });
+    device.addEventListener('gattserverdisconnected', onDisconnected);
+
+    setStatus('connecting', 'Łączenie...');
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE_UUID);
+    dataChar = await service.getCharacteristic(DATA_CHAR_UUID);
+    controlChar = await service.getCharacteristic(CONTROL_CHAR_UUID);
+
+    await dataChar.startNotifications();
+    dataChar.addEventListener('characteristicvaluechanged', onDataReceived);
+
+    setStatus('online', 'Połączono — ' + device.name);
+    connectBtn.textContent = 'Rozłącz';
+    connectBtn.classList.add('connected');
+  } catch(err){
+    console.error(err);
+    setStatus('offline', 'Błąd połączenia: ' + err.message);
+  }
+});
+
+function onDisconnected(){
+  setStatus('offline', 'Rozłączono');
+  connectBtn.textContent = 'Połącz';
+  connectBtn.classList.remove('connected');
+}
+
+function setStatus(state, text){
+  statusText.textContent = text;
+  statusDot.classList.toggle('online', state === 'online');
+}
+
+function onDataReceived(event){
+  const value = new TextDecoder().decode(event.target.value);
+
+  if (value === 'READY' || value === 'RESET_OK'){
+    setStatus('online', 'Gotowe — ' + (device ? device.name : ''));
+    return;
+  }
+  if (value === 'CALIBRATING'){
+    setStatus('online', 'Kalibracja...');
+    return;
+  }
+
+  // Format: REP:3,V:0.45,T:620
+  const match = value.match(/REP:(-?\d+),V:(-?[\d.]+),T:(\d+)/);
+  if (!match) return;
+
+  const rep = parseInt(match[1]);
+  const velocity = parseFloat(match[2]);
+  const duration = parseInt(match[3]);
+
+  repCountEl.textContent = rep;
+  lastVelocityEl.textContent = Math.abs(velocity).toFixed(2) + ' m/s';
+  lastVelocityEl.className = 'v ' + velocityClass(Math.abs(velocity));
+  lastDurationEl.textContent = duration + ' ms';
+
+  currentSetReps.push({ rep, velocity: Math.abs(velocity), durationMs: duration });
+  addRepToChart(rep, velocity);
+  saveSetBtn.disabled = currentSetReps.length === 0;
+}
+
+// --- Reset serii ---
+resetBtn.addEventListener('click', async () => {
+  currentSetReps = [];
+  repCountEl.textContent = '0';
+  lastVelocityEl.textContent = '—';
+  lastVelocityEl.className = 'v';
+  lastDurationEl.textContent = '—';
+  resetChart();
+  saveSetBtn.disabled = true;
+
+  if (controlChar){
+    try{
+      const encoder = new TextEncoder();
+      await controlChar.writeValue(encoder.encode('RESET'));
+    } catch(err){ console.error(err); }
+  }
+});
+
+// --- Zapis serii do historii ---
+saveSetBtn.addEventListener('click', async () => {
+  if (currentSetReps.length === 0) return;
+  await saveSetToDB({
+    exercise: exerciseSelect.value,
+    timestamp: Date.now(),
+    reps: currentSetReps
+  });
+  await renderHistory();
+
+  currentSetReps = [];
+  repCountEl.textContent = '0';
+  lastVelocityEl.textContent = '—';
+  lastVelocityEl.className = 'v';
+  lastDurationEl.textContent = '—';
+  resetChart();
+  saveSetBtn.disabled = true;
+});
+
+// --- Init ---
+if (!navigator.bluetooth){
+  setStatus('offline', 'Web Bluetooth niedostępny w tej przeglądarce');
+  connectBtn.disabled = true;
+}
+renderHistory();
+</script>
+</body>
+</html>

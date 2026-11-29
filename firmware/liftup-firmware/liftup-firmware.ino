@@ -1,200 +1,312 @@
+// LIFT UP - firmware, krok 1 (wersja 2.0-krok1)
+//
+// Co robi ta wersja:
+//  - czyta czujnik ze stala czestotliwoscia 200 Hz (zamiast ok. 50 Hz),
+//  - wyznacza pion zyroskopem + akcelerometrem (filtr Mahony), wiec przechylenie
+//    plytki nie psuje pomiaru,
+//  - wykrywa bezruch (zielona dioda swieci, gdy plytka lezy nieruchomo),
+//  - tryb RAW: wysyla surowe probki jako CSV przez USB do nagrywania.
+//
+// Czego jeszcze NIE robi: liczenia powtorzen. Nowy licznik (z korekta dryfu)
+// przyjdzie w kroku 2. W tej wersji aplikacja na telefonie polaczy sie,
+// ale nie pokaze powtorzen.
+//
+// Komendy (Serial Monitor z ustawieniem "New Line", albo BLE 19B10002):
+//   DEBUG  - czytelny podglad 10x na sekunde (domyslnie)
+//   RAW    - surowe dane CSV 200x na sekunde (do nagrywania)
+//   STOP   - cisza na Serialu
+//   CAL    - ponowna kalibracja (plytka musi lezec nieruchomo)
+//   RESET  - to samo co CAL (zgodnosc ze stara aplikacja)
+
 #include "LSM6DS3.h"
 #include "Wire.h"
 #include <ArduinoBLE.h>
+#include "imu_fusion.h"
+
+const char *FW_VERSION = "2.0-krok1";
+const int ALGO_VERSION = 2;
 
 LSM6DS3 myIMU(I2C_MODE, 0x6A);
 
-// --- BLE ---
+// --- BLE (te same UUID co wczesniej) ---
 BLEService vbtService("19B10000-E8F2-537E-4F6C-D104768A1214");
 BLECharacteristic dataCharacteristic("19B10001-E8F2-537E-4F6C-D104768A1214",
-                                      BLERead | BLENotify, 40);
+                                     BLERead | BLENotify, 40);
 BLECharacteristic controlCharacteristic("19B10002-E8F2-537E-4F6C-D104768A1214",
-                                          BLEWrite, 20);
+                                        BLEWrite, 20);
 
-// --- Kalibracja ---
-float gravX = 0, gravY = 0, gravZ = 0;
-int mainAxis = 2;
-float mainAxisGravity = 0;
+// --- Probkowanie ---
+const unsigned long PERIOD_US = 5000;   // 5 ms = 200 Hz
+unsigned long nextSampleUs = 0;
+unsigned long lastSampleUs = 0;
 
-// --- Predkosc ---
-float velocity = 0;
-unsigned long lastTime = 0;
+// --- Stan pomiaru ---
+liftup::Mahony fusion;
+liftup::RestDetector rest;
+float gyroBiasX = 0, gyroBiasY = 0, gyroBiasZ = 0;  // dps
+float velocity = 0;          // m/s, w pionie (tylko do podgladu w kroku 1)
+float peakVelocity = 0;      // najwieksza |v| od ostatniego wydruku
+bool isStill = false;
 
-const float STILL_THRESHOLD = 0.04;
-const float MOVE_THRESHOLD = 0.05;
-const unsigned long MIN_REP_DURATION = 400;
-const float MIN_PEAK_VELOCITY = 0.15;
+// --- Tryb wyjscia ---
+enum OutputMode { MODE_DEBUG, MODE_RAW, MODE_QUIET };
+OutputMode mode = MODE_DEBUG;
+unsigned long lastDebugMs = 0;
+unsigned long samplesSinceDebug = 0;
 
-// --- Maszyna stanow ---
-enum RepState { SPOCZYNEK, RUCH_A, RUCH_B };
-RepState state = SPOCZYNEK;
+// --- Ostatni odczyt (do wydruku) ---
+float lastAx, lastAy, lastAz, lastGx, lastGy, lastGz, lastAVert;
 
-int repCount = 0;
-float peakVelocity = 0;
-unsigned long repStartTime = 0;
+// Bufor komendy z Serial
+char serialCmd[24];
+int serialCmdLen = 0;
+
+void setLed(bool on) {
+#ifdef LED_GREEN
+  digitalWrite(LED_GREEN, on ? LOW : HIGH);   // diody na XIAO swieca przy LOW
+#endif
+}
+
+void sendStatus(const char *msg) {
+  dataCharacteristic.writeValue(msg);
+  if (Serial) {
+    Serial.print("# ");
+    Serial.println(msg);
+  }
+}
 
 void setup() {
   Serial.begin(115200);
-  while (!Serial); // UWAGA: na baterii (bez komputera) to zawiesi program - do usuniecia przed praca bez USB
+  // Czekamy na komputer max 2 s. Bez komputera (powerbank, bateria) program
+  // rusza dalej, zamiast zawiesic sie jak w starej wersji.
+  unsigned long t0 = millis();
+  while (!Serial && millis() - t0 < 2000) { }
+
+#ifdef LED_GREEN
+  pinMode(LED_GREEN, OUTPUT);
+  setLed(false);
+#endif
+
+  // Ustawienia czujnika - MUSZA byc przed begin().
+  myIMU.settings.accelRange = 16;        // +-16 g (zapas na uderzenia)
+  myIMU.settings.accelSampleRate = 416;  // Hz
+  myIMU.settings.accelBandWidth = 200;   // Hz
+  myIMU.settings.gyroRange = 2000;       // +-2000 stopni/s
+  myIMU.settings.gyroSampleRate = 416;   // Hz
 
   if (myIMU.begin() != 0) {
     Serial.println("Blad: nie widze czujnika IMU!");
-    while (1);
+    while (1) { }
   }
+  Wire.setClock(400000);  // szybszy I2C, zeby odczyt 6 wartosci miescil sie w 5 ms
 
   if (!BLE.begin()) {
     Serial.println("Blad: nie udalo sie uruchomic BLE!");
-    while (1);
+    while (1) { }
   }
-
   BLE.setLocalName("Bartek-LiftUp");
   BLE.setAdvertisedService(vbtService);
   vbtService.addCharacteristic(dataCharacteristic);
   vbtService.addCharacteristic(controlCharacteristic);
   BLE.addService(vbtService);
-  dataCharacteristic.writeValue("READY");
+  dataCharacteristic.writeValue("BOOT");
   BLE.advertise();
 
+  Serial.print("LIFT UP firmware ");
+  Serial.println(FW_VERSION);
   Serial.println("BLE uruchomione. Urzadzenie widoczne jako 'Bartek-LiftUp'.");
 
-  Serial.println("Poloz plytke nieruchomo w docelowej orientacji. Kalibracja za 3 sekundy...");
-  delay(3000);
   calibrate();
 
-  Serial.println("Kalibracja OK. Mozesz zaczac ruszac plytka.");
-  lastTime = millis();
+  lastSampleUs = micros();
+  nextSampleUs = lastSampleUs + PERIOD_US;
 }
 
+// Kalibracja: 1 s w bezruchu. Liczy bias zyroskopu i dlugosc wektora
+// grawitacji, ustawia poczatkowy pion. Jesli plytka sie rusza - probuje dalej.
 void calibrate() {
-  const int samples = 200;
-  float sx = 0, sy = 0, sz = 0;
-  for (int i = 0; i < samples; i++) {
-    sx += myIMU.readFloatAccelX();
-    sy += myIMU.readFloatAccelY();
-    sz += myIMU.readFloatAccelZ();
-    delay(5);
-  }
-  gravX = sx / samples;
-  gravY = sy / samples;
-  gravZ = sz / samples;
+  sendStatus("CALIBRATING");
+  setLed(false);
+  Serial.println("Kalibracja: poloz plytke nieruchomo (dowolna strona do gory)...");
 
-  float absX = abs(gravX), absY = abs(gravY), absZ = abs(gravZ);
-  if (absX >= absY && absX >= absZ) {
-    mainAxis = 0; mainAxisGravity = gravX;
-  } else if (absY >= absX && absY >= absZ) {
-    mainAxis = 1; mainAxisGravity = gravY;
-  } else {
-    mainAxis = 2; mainAxisGravity = gravZ;
+  const int N = 200;
+  while (true) {
+    double sax = 0, say = 0, saz = 0, sgx = 0, sgy = 0, sgz = 0;
+    float gMax = 0;
+    for (int i = 0; i < N; i++) {
+      float ax = myIMU.readFloatAccelX(), ay = myIMU.readFloatAccelY(), az = myIMU.readFloatAccelZ();
+      float gx = myIMU.readFloatGyroX(), gy = myIMU.readFloatGyroY(), gz = myIMU.readFloatGyroZ();
+      sax += ax; say += ay; saz += az;
+      sgx += gx; sgy += gy; sgz += gz;
+      float gn = sqrtf(gx * gx + gy * gy + gz * gz);
+      if (gn > gMax) gMax = gn;
+      delay(5);
+      BLE.poll();
+    }
+    // Za duzy obrot w trakcie = ktos ruszal plytka. Probujemy jeszcze raz.
+    if (gMax > 15.0f) {
+      Serial.println("Plytka sie ruszala, ponawiam kalibracje...");
+      continue;
+    }
+    gyroBiasX = sgx / N; gyroBiasY = sgy / N; gyroBiasZ = sgz / N;
+    float ax = sax / N, ay = say / N, az = saz / N;
+    float gRef = sqrtf(ax * ax + ay * ay + az * az);
+    rest.gRef = gRef;
+
+    // Poczatkowy pion: jesli plytka lezy "do gory nogami", startujemy od
+    // obrotu o 180 stopni, zeby filtr nie utknal.
+    fusion = liftup::Mahony();
+    if (az < 0) { fusion.q0 = 0; fusion.q1 = 1; }
+    // Szybkie dociagniecie pionu do zmierzonej grawitacji.
+    fusion.kp = 20.0f;
+    for (int i = 0; i < 400; i++) fusion.update(ax, ay, az, 0, 0, 0, 0.005f, true);
+    fusion.kp = 2.0f;
+
+    velocity = 0;
+    peakVelocity = 0;
+    rest.calmCount = 0;
+
+    Serial.print("Kalibracja OK. Grawitacja: ");
+    Serial.print(gRef, 4);
+    Serial.print(" g, bias zyro [dps]: ");
+    Serial.print(gyroBiasX, 2); Serial.print(", ");
+    Serial.print(gyroBiasY, 2); Serial.print(", ");
+    Serial.println(gyroBiasZ, 2);
+    sendStatus("READY");
+    return;
   }
 }
 
 void loop() {
   BLE.poll();
-
+  readSerialCommand();
   if (controlCharacteristic.written()) {
-    handleCommand();
+    char buf[21] = {0};
+    int len = controlCharacteristic.valueLength();
+    if (len > 20) len = 20;
+    controlCharacteristic.readValue(buf, len);
+    handleCommand(buf);
   }
 
-  unsigned long now = millis();
-  float dt = (now - lastTime) / 1000.0;
-  lastTime = now;
+  // Czekamy na kolejna probke (co 5 ms).
+  unsigned long now = micros();
+  if ((long)(now - nextSampleUs) < 0) return;
 
-  float ax = myIMU.readFloatAccelX() - gravX;
-  float ay = myIMU.readFloatAccelY() - gravY;
-  float az = myIMU.readFloatAccelZ() - gravZ;
+  float dt = (now - lastSampleUs) * 1e-6f;
+  lastSampleUs = now;
+  nextSampleUs += PERIOD_US;
+  // Jesli cos (np. BLE) zatrzymalo petle na dluzej, nie nadrabiamy - zaczynamy od nowa.
+  if ((long)(now - nextSampleUs) > (long)(4 * PERIOD_US)) nextSampleUs = now + PERIOD_US;
+  if (dt > 0.05f) dt = 0.05f;
 
-  float accelMag = sqrt(ax*ax + ay*ay + az*az);
+  processSample(dt);
+  samplesSinceDebug++;
+  output(now);
+}
 
-  float signedAccel;
-  if (mainAxis == 0) signedAccel = ax;
-  else if (mainAxis == 1) signedAccel = ay;
-  else signedAccel = az;
+void processSample(float dt) {
+  float ax = myIMU.readFloatAccelX(), ay = myIMU.readFloatAccelY(), az = myIMU.readFloatAccelZ();
+  float gx = myIMU.readFloatGyroX() - gyroBiasX;
+  float gy = myIMU.readFloatGyroY() - gyroBiasY;
+  float gz = myIMU.readFloatGyroZ() - gyroBiasZ;
 
-  if (mainAxisGravity < 0) signedAccel = -signedAccel;
+  isStill = rest.update(ax, ay, az, gx, gy, gz);
 
-  float accelMS2 = signedAccel * 9.81;
+  // Akcelerometr pomaga wyznaczac pion tylko, gdy pokazuje mniej wiecej
+  // sama grawitacje. W bezruchu ufamy mu mocniej.
+  float an = sqrtf(ax * ax + ay * ay + az * az);
+  bool accelOk = fabsf(an - rest.gRef) < 0.15f;
+  fusion.kp = isStill ? 5.0f : 0.5f;
+  fusion.update(ax, ay, az,
+                gx * liftup::DEG2RAD, gy * liftup::DEG2RAD, gz * liftup::DEG2RAD,
+                dt, accelOk);
 
-  if (accelMag > STILL_THRESHOLD) {
-    velocity += accelMS2 * dt;
+  float aVert = fusion.verticalAccel(ax, ay, az, rest.gRef);  // g
+
+  if (isStill) {
+    velocity = 0;
+    // W bezruchu powoli douczamy bias zyroskopu i grawitacje (zmiany temperatury).
+    gyroBiasX += 0.01f * gx;
+    gyroBiasY += 0.01f * gy;
+    gyroBiasZ += 0.01f * gz;
+    rest.gRef += 0.002f * (an - rest.gRef);
   } else {
-    velocity = 0;
+    velocity += aVert * 9.81f * dt;
   }
+  if (fabsf(velocity) > fabsf(peakVelocity)) peakVelocity = velocity;
 
-  updateRepCounter(now, accelMag);
+  setLed(isStill);
 
-  delay(20);
+  lastAx = ax; lastAy = ay; lastAz = az;
+  lastGx = gx; lastGy = gy; lastGz = gz;
+  lastAVert = aVert;
 }
 
-void handleCommand() {
-  int len = controlCharacteristic.valueLength();
-  char buffer[21] = {0};
-  controlCharacteristic.readValue(buffer, len);
+void output(unsigned long nowUs) {
+  if (!Serial) return;
 
-  Serial.print("Otrzymano komende: ");
-  Serial.println(buffer);
+  if (mode == MODE_RAW) {
+    // t_us,ax,ay,az,gx,gy,gz,a_pion,v,bezruch
+    // ax..az w g (surowe), gx..gz w dps (po odjeciu biasu), a_pion w g, v w m/s
+    char line[120];
+    snprintf(line, sizeof(line),
+             "%lu,%.4f,%.4f,%.4f,%.2f,%.2f,%.2f,%.4f,%.3f,%d\n",
+             nowUs, lastAx, lastAy, lastAz, lastGx, lastGy, lastGz,
+             lastAVert, velocity, isStill ? 1 : 0);
+    Serial.print(line);
+    return;
+  }
 
-  if (strcmp(buffer, "RESET") == 0) {
-    repCount = 0;
-    velocity = 0;
-    state = SPOCZYNEK;
+  if (mode == MODE_DEBUG) {
+    unsigned long ms = millis();
+    if (ms - lastDebugMs < 100) return;
+    float hz = samplesSinceDebug * 1000.0f / (ms - lastDebugMs);
+    lastDebugMs = ms;
+    samplesSinceDebug = 0;
 
-    Serial.println(">>> RESET: zerowanie licznika + nowa kalibracja");
-    dataCharacteristic.writeValue("CALIBRATING");
+    char line[120];
+    snprintf(line, sizeof(line),
+             "przechyl: %5.1f st | a_pion: %+.3f g | v: %+.2f m/s | max v: %+.2f | bezruch: %s | %3.0f Hz\n",
+             fusion.tiltDeg(), lastAVert, velocity, peakVelocity,
+             isStill ? "TAK" : "nie", hz);
+    Serial.print(line);
+    peakVelocity = 0;
+  }
+}
 
-    // Plytka musi lezec nieruchomo przez ok. 1 sekunde
+void readSerialCommand() {
+  while (Serial && Serial.available()) {
+    char c = Serial.read();
+    if (c == '\n' || c == '\r') {
+      if (serialCmdLen > 0) {
+        serialCmd[serialCmdLen] = 0;
+        handleCommand(serialCmd);
+        serialCmdLen = 0;
+      }
+    } else if (serialCmdLen < (int)sizeof(serialCmd) - 1) {
+      serialCmd[serialCmdLen++] = toupper(c);
+    }
+  }
+}
+
+void handleCommand(const char *cmd) {
+  if (strcmp(cmd, "RAW") == 0) {
+    mode = MODE_RAW;
+    Serial.println("# RAW start");
+    Serial.println("t_us,ax_g,ay_g,az_g,gx_dps,gy_dps,gz_dps,a_pion_g,v_ms,bezruch");
+  } else if (strcmp(cmd, "DEBUG") == 0) {
+    mode = MODE_DEBUG;
+    Serial.println("# DEBUG");
+  } else if (strcmp(cmd, "STOP") == 0) {
+    mode = MODE_QUIET;
+    Serial.println("# STOP");
+  } else if (strcmp(cmd, "CAL") == 0 || strcmp(cmd, "RESET") == 0) {
     calibrate();
-
-    lastTime = millis(); // zeby dt po kalibracji nie bylo skokowe
-
-    Serial.println(">>> Kalibracja zakonczona. Gotowe do nowej serii.");
-    dataCharacteristic.writeValue("READY");
-  }
-}
-
-void updateRepCounter(unsigned long now, float accelMag) {
-  switch (state) {
-
-    case SPOCZYNEK:
-      if (velocity > MOVE_THRESHOLD) {
-        state = RUCH_A; repStartTime = now; peakVelocity = velocity;
-      } else if (velocity < -MOVE_THRESHOLD) {
-        state = RUCH_B; repStartTime = now; peakVelocity = velocity;
-      }
-      break;
-
-    case RUCH_A:
-      if (velocity > peakVelocity) peakVelocity = velocity;
-      if (velocity < -MOVE_THRESHOLD) state = RUCH_B;
-      break;
-
-    case RUCH_B:
-      if (velocity < peakVelocity) peakVelocity = velocity;
-
-      if (abs(velocity) < STILL_THRESHOLD * 2 && accelMag < STILL_THRESHOLD) {
-        unsigned long duration = now - repStartTime;
-
-        if (duration >= MIN_REP_DURATION && abs(peakVelocity) >= MIN_PEAK_VELOCITY) {
-          repCount++;
-
-          Serial.print(">>> POWTORZENIE #");
-          Serial.print(repCount);
-          Serial.print("  Czas: ");
-          Serial.print(duration);
-          Serial.print(" ms   Szczytowa predkosc: ");
-          Serial.print(peakVelocity, 3);
-          Serial.println(" m/s");
-
-          char message[40];
-          snprintf(message, sizeof(message), "REP:%d,V:%.2f,T:%lu",
-                    repCount, peakVelocity, duration);
-          dataCharacteristic.writeValue(message);
-
-        } else {
-          Serial.println("(zignorowano zbyt krotki/slaby ruch)");
-        }
-
-        state = SPOCZYNEK;
-      }
-      break;
+    if (strcmp(cmd, "RESET") == 0) sendStatus("RESET_OK");
+    lastSampleUs = micros();
+    nextSampleUs = lastSampleUs + PERIOD_US;
+  } else {
+    Serial.print("# Nieznana komenda: ");
+    Serial.println(cmd);
   }
 }

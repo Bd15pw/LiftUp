@@ -23,7 +23,9 @@
 #include <ArduinoBLE.h>
 #include "imu_fusion.h"
 
-const char *FW_VERSION = "2.0-krok1";
+bool readIMU(float &ax, float &ay, float &az, float &gx, float &gy, float &gz);
+
+const char *FW_VERSION = "2.1-krok1";
 const int ALGO_VERSION = 2;
 
 LSM6DS3 myIMU(I2C_MODE, 0x6A);
@@ -134,8 +136,8 @@ void calibrate() {
     double sax = 0, say = 0, saz = 0, sgx = 0, sgy = 0, sgz = 0;
     float gMax = 0;
     for (int i = 0; i < N; i++) {
-      float ax = myIMU.readFloatAccelX(), ay = myIMU.readFloatAccelY(), az = myIMU.readFloatAccelZ();
-      float gx = myIMU.readFloatGyroX(), gy = myIMU.readFloatGyroY(), gz = myIMU.readFloatGyroZ();
+      float ax, ay, az, gx, gy, gz;
+      readIMU(ax, ay, az, gx, gy, gz);
       sax += ax; say += ay; saz += az;
       sgx += gx; sgy += gy; sgz += gz;
       float gn = sqrtf(gx * gx + gy * gy + gz * gz);
@@ -204,11 +206,25 @@ void loop() {
   output(now);
 }
 
+// Odczyt wszystkich 6 osi jednym transferem I2C (12 bajtow od rejestru
+// OUTX_L_G = 0x22: najpierw zyroskop X,Y,Z, potem akcelerometr X,Y,Z).
+// Szesc osobnych odczytow bylo za wolne - petla dawala ok. 110 Hz zamiast 200.
+bool readIMU(float &ax, float &ay, float &az, float &gx, float &gy, float &gz) {
+  uint8_t b[12];
+  if (myIMU.readRegisterRegion(b, 0x22, 12) != IMU_SUCCESS) return false;
+  int16_t raw[6];
+  for (int i = 0; i < 6; i++) raw[i] = (int16_t)(b[2 * i] | (b[2 * i + 1] << 8));
+  gx = myIMU.calcGyro(raw[0]);  gy = myIMU.calcGyro(raw[1]);  gz = myIMU.calcGyro(raw[2]);
+  ax = myIMU.calcAccel(raw[3]); ay = myIMU.calcAccel(raw[4]); az = myIMU.calcAccel(raw[5]);
+  return true;
+}
+
 void processSample(float dt) {
-  float ax = myIMU.readFloatAccelX(), ay = myIMU.readFloatAccelY(), az = myIMU.readFloatAccelZ();
-  float gx = myIMU.readFloatGyroX() - gyroBiasX;
-  float gy = myIMU.readFloatGyroY() - gyroBiasY;
-  float gz = myIMU.readFloatGyroZ() - gyroBiasZ;
+  float ax, ay, az, gx, gy, gz;
+  if (!readIMU(ax, ay, az, gx, gy, gz)) return;
+  gx -= gyroBiasX;
+  gy -= gyroBiasY;
+  gz -= gyroBiasZ;
 
   isStill = rest.update(ax, ay, az, gx, gy, gz);
 

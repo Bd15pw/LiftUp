@@ -76,6 +76,8 @@ Testy w ręku: dryf pojawiał się, gdy płytka była nawet lekko obracana (zmie
 
 ## 5. Protokół BLE
 
+> **Od 2.2-krok2:** `19B10001` wysyła `REP:<nr>,V:<średnia prędkość fazy w górę>,T:<czas fazy w górę ms>` (V zawsze dodatnie). Nowa charakterystyka `19B10003` (Read+Notify, 12 B, little-endian): nr u16, średnia mm/s u16, szczyt mm/s u16, zakres mm u16, czas ms u16, wersja algorytmu u8, flagi u8 (0x01 = duży dryf). `RESET` zeruje tylko licznik (bez kalibracji); kalibracja = `CAL`. Opis niżej to stara wersja 1.
+
 - Nazwa urządzenia: **`Bartek-LiftUp`** (`BLE.setLocalName`)
 - Service UUID: `19B10000-E8F2-537E-4F6C-D104768A1214`
 - `19B10001-...` — **dane** (Read + Notify, 40 B tekstu). Wysyła:
@@ -89,7 +91,10 @@ Testy w ręku: dryf pojawiał się, gdy płytka była nawet lekko obracana (zmie
 
 | Plik | Opis |
 |---|---|
-| `firmware/liftup-firmware/liftup-firmware.ino` | Firmware. Od wersji 2.0-krok1: 200 Hz, fuzja czujników (Mahony), wykrywanie bezruchu, tryby DEBUG/RAW/STOP, komenda CAL. **Licznik powtórzeń tymczasowo usunięty** (wraca w kroku 2). |
+| `firmware/liftup-firmware/liftup-firmware.ino` | Firmware 2.2-krok2: FIFO czujnika 208 Hz, fuzja (Mahony), licznik powtórzeń z korektą dryfu, BLE tekst + binarnie, tryby DEBUG/RAW/STOP, komendy RESET (tylko licznik), CAL, INFO. |
+| `firmware/liftup-firmware/rep_detector.h` | Licznik powtórzeń: cisza → odcinek ruchu → korekta dryfu → fazy w górę (średnia/szczyt/zakres/czas). Czysty C++. |
+| `tools/test/test_reps.cpp` | Testy licznika na symulowanych seriach: `g++ -O2 -I firmware/liftup-firmware tools/test/test_reps.cpp -o /tmp/r && /tmp/r`. |
+| `docs/TEST-KROK2.md` | Testy kroku 2 na biurku (miarka 50 cm). |
 | `firmware/liftup-firmware/imu_fusion.h` | Filtr Mahony + detektor bezruchu, czysty C++ (kompiluje się też na PC). |
 | `tools/test/test_fusion.cpp` | Testy fuzji na PC: `g++ -I firmware/liftup-firmware tools/test/test_fusion.cpp -o /tmp/t && /tmp/t`. |
 | `tools/record_raw.py` | Nagrywanie trybu RAW z USB do CSV (pyserial). |

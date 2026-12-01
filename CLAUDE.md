@@ -76,6 +76,8 @@ Testy w ręku: dryf pojawiał się, gdy płytka była nawet lekko obracana (zmie
 
 ## 5. Protokół BLE
 
+> **Od 2.2-krok2:** `19B10001` wysyła `REP:<nr>,V:<średnia prędkość fazy w górę>,T:<czas fazy w górę ms>` (V zawsze dodatnie). Nowa charakterystyka `19B10003` (Read+Notify, 12 B, little-endian): nr u16, średnia mm/s u16, szczyt mm/s u16, zakres mm u16, czas ms u16, wersja algorytmu u8, flagi u8 (0x01 = duży dryf). `RESET` zeruje tylko licznik (bez kalibracji); kalibracja = `CAL`. Opis niżej to stara wersja 1.
+
 - Nazwa urządzenia: **`Bartek-LiftUp`** (`BLE.setLocalName`)
 - Service UUID: `19B10000-E8F2-537E-4F6C-D104768A1214`
 - `19B10001-...` — **dane** (Read + Notify, 40 B tekstu). Wysyła:
@@ -89,7 +91,10 @@ Testy w ręku: dryf pojawiał się, gdy płytka była nawet lekko obracana (zmie
 
 | Plik | Opis |
 |---|---|
-| `firmware/liftup-firmware/liftup-firmware.ino` | Firmware. Od wersji 2.0-krok1: 200 Hz, fuzja czujników (Mahony), wykrywanie bezruchu, tryby DEBUG/RAW/STOP, komenda CAL. **Licznik powtórzeń tymczasowo usunięty** (wraca w kroku 2). |
+| `firmware/liftup-firmware/liftup-firmware.ino` | Firmware 2.4-krok2 (2.4: cisza > 1,5 s zawsze kończy ruch; linia `# koniec ruchu` z korektą dryfu): bezpośredni odczyt czujnika ok. 130–210 Hz z mierzonym `dt` (micros) dla każdej próbki; przerwa > 50 ms przerywa bieżący odcinek. FIFO z 2.2 nie działało na płytce (wypadanie z trybu paczek, przepełnienia, rozjechane dane) — porzucone, fuzja (Mahony), licznik powtórzeń z korektą dryfu, BLE tekst + binarnie, tryby DEBUG/RAW/STOP, komendy RESET (tylko licznik), CAL, INFO. |
+| `firmware/liftup-firmware/rep_detector.h` | Licznik powtórzeń: cisza → odcinek ruchu → korekta dryfu → fazy w górę (średnia/szczyt/zakres/czas). Czysty C++. |
+| `tools/test/test_reps.cpp` | Testy licznika na symulowanych seriach: `g++ -O2 -I firmware/liftup-firmware tools/test/test_reps.cpp -o /tmp/r && /tmp/r`. |
+| `docs/TEST-KROK2.md` | Testy kroku 2 na biurku (miarka 50 cm). |
 | `firmware/liftup-firmware/imu_fusion.h` | Filtr Mahony + detektor bezruchu, czysty C++ (kompiluje się też na PC). |
 | `tools/test/test_fusion.cpp` | Testy fuzji na PC: `g++ -I firmware/liftup-firmware tools/test/test_fusion.cpp -o /tmp/t && /tmp/t`. |
 | `tools/record_raw.py` | Nagrywanie trybu RAW z USB do CSV (pyserial). |
@@ -112,7 +117,7 @@ Przycisk Połącz/Rozłącz, status, duży licznik powtórzeń, ostatnia prędko
 
 - **Aplikacja webowa — wykres:** `addRepToChart` ma pozostałości po zmianie struktury danych; tooltip czyta `item.raw.actualV`, a dane to już zwykłe liczby → tooltip prawdopodobnie nie pokaże prędkości poprawnie. Naprawić (np. trzymać osobną tablicę prędkości rzeczywistych) i uprościć funkcję. Aplikacja **nie była jeszcze przetestowana** na telefonie z płytką.
 - **Firmware — `while (!Serial);` w `setup()`**: na baterii (bez komputera) program **zawiesi się na starcie**. Przed pracą na baterii usunąć lub zastąpić limitem czasu.
-- `delay(20)` w pętli = ok. 50 Hz próbkowania; całkowanie używa `dt` z `millis()` (rozdzielczość 1 ms). Rozważyć stałą częstotliwość próbkowania IMU i odczyt przez przerwanie/FIFO dla większej dokładności.
+- (wersja 1) `delay(20)` = ok. 50 Hz. Od 2.3: odczyt co ≥ 4,8 ms, `dt` z `micros()`; FIFO LSM6DS3 próbowane w 2.2 i porzucone (nie działało na sprzęcie).
 - Zaobserwowane wartości V rzędu 3.67 m/s w testach ręką są nierealne dla sztangi — zweryfikować na prawdziwych ruchach.
 - Licznik `repCount` nie resetuje się między seriami bez komendy `RESET` lub restartu płytki.
 

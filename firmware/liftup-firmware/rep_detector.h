@@ -55,7 +55,7 @@ class RepDetector {
   // predkosci tez "nie drga"): cisza konczy odcinek tylko, gdy biezaca
   // predkosc jest bliska zera ALBO cisza trwa dlugo.
   float vQuietMax = 0.10f;         // [m/s]
-  int quietLong = 400;             // probki (ok. 2 s)
+  float quietLongS = 1.5f;         // [s] tyle ciszy konczy odcinek zawsze
   float maxBiasG = 0.03f;          // wiekszego bledu nie douczamy [g]
 
   static const int MAX_SEG = 4400;      // ok. 20 s ruchu bez pauzy
@@ -74,6 +74,8 @@ class RepDetector {
   float lastDrift = 0;  // korekta dryfu z ostatniego odcinka [m/s]
   float aBias = 0;      // blad pionowego przyspieszenia zmierzony w ciszy [g]
   float liveV = 0;      // biezaca predkosc w odcinku (bez korekty) [m/s]
+  uint16_t segEnded = 0;    // licznik zakonczonych odcinkow (do diagnostyki)
+  uint16_t segDropped = 0;  // licznik odrzuconych odcinkow
 
   void resetSet() {
     repTotal = 0;
@@ -95,7 +97,7 @@ class RepDetector {
   int update(float aVertG, float accNormG, float gyroDps, float dt) {
     newReps = 0;
     quiet = updateQuiet(aVertG, accNormG, gyroDps);
-    quietCount_ = quiet ? quietCount_ + 1 : 0;
+    quietTime_ = quiet ? quietTime_ + dt : 0;
 
     // W ciszy ciezar stoi, wiec srednie pionowe przyspieszenie to blad
     // czujnika. Douczamy go i odejmujemy w kolejnym ruchu.
@@ -122,17 +124,20 @@ class RepDetector {
       segDt_[segLen_++] = dt;
       liveV += aVertG * 9.81f * dt;
       // Predkosc niemozliwa dla ciezaru = cos poszlo zle (np. upadek plytki).
-      if (fabsf(liveV) > 5.0f) { abortSegment(); return 0; }
+      if (fabsf(liveV) > 5.0f) { abortSegment(); segDropped++; return 0; }
     } else {
       // Za dlugo bez pauzy - nie da sie skorygowac dryfu. Odrzucamy.
       inSegment = false;
       waitQuiet_ = true;
+      segDropped++;
       return 0;
     }
 
-    if (quiet && (fabsf(liveV) < vQuietMax || quietCount_ >= quietLong)) {
+    if (quiet && (fabsf(liveV) < vQuietMax || quietTime_ >= quietLongS)) {
       inSegment = false;
       analyzeSegment();
+      segEnded++;
+      liveV = 0;
     }
     return newReps;
   }
@@ -147,7 +152,7 @@ class RepDetector {
   float win_[MAX_WIN];
   float aWin_[MAX_WIN];
   float aWinMean_ = 0;
-  int quietCount_ = 0;
+  float quietTime_ = 0;
   int winHead_ = 0, winCount_ = 0;
   int gyroCalm_ = 0;
   bool waitQuiet_ = true;

@@ -1,6 +1,6 @@
 # Test firmware krok 2 (licznik powtórzeń)
 
-Wgrywasz tak samo jak w kroku 1 (patrz `INSTALACJA.md`, punkty 5–6). Po wgraniu w Serial Monitorze (115200, **New Line**) pierwsza linia to `LIFT UP firmware 2.3-krok2`.
+Wgrywasz tak samo jak w kroku 1 (patrz `INSTALACJA.md`, punkty 5–6). Po wgraniu w Serial Monitorze (115200, **New Line**) pierwsza linia to `LIFT UP firmware 2.4-krok2`.
 
 ## Co nowego widać w Serial Monitorze
 
@@ -18,9 +18,17 @@ Po każdym powtórzeniu, gdy ciężar się zatrzyma, pojawia się:
 ```
 Liczy się **tylko ruch w górę** (faza robocza). Ruch w dół nie daje powtórzenia.
 
+Od 2.4 każdy zakończony ruch daje też linię diagnostyczną:
+```
+# koniec ruchu | powtorzen: 1 | korekta dryfu: +0.04 m/s
+```
+Mała korekta (do ok. 0.3 m/s) = pomiar wiarygodny. `(duza)` = w czasie ruchu płytka mocno się obracała albo trzęsła i wynik jest niepewny.
+
 Komendy (wpisz w polu u góry Serial Monitora i Enter): `INFO` (stan urządzenia), `RESET` (nowa seria, licznik od 1), `RAW` / `DEBUG` / `STOP`.
 
 ## Testy
+
+**Nie obracaj płytki w czasie ruchu.** Trzymaj ją płasko, jakby leżała na tacy, i przesuwaj tylko w górę i w dół. Sztanga się nie obraca, ręka tak, i to psuje pomiar w ręku.
 
 Na końcu każdego ruchu **przytrzymaj płytkę nieruchomo ok. 1 s**: oprzyj rękę o coś, np. o futrynę. Wynik pojawia się dopiero, gdy urządzenie uzna, że ciężar stoi. W ręku to trudniejsze niż na sztandze, bo ręka drży.
 

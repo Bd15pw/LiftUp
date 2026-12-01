@@ -25,7 +25,7 @@
 
 bool readIMU(float &ax, float &ay, float &az, float &gx, float &gy, float &gz);
 
-const char *FW_VERSION = "2.3-krok2";
+const char *FW_VERSION = "2.4-krok2";
 const uint8_t ALGO_VERSION = 2;
 
 LSM6DS3 myIMU(I2C_MODE, 0x6A);
@@ -260,8 +260,20 @@ void processSample(float ax, float ay, float az, float gx, float gy, float gz, f
   setLed(isStill);
 
   float gn = sqrtf(gx * gx + gy * gy + gz * gz);
+  uint16_t endedBefore = reps.segEnded, droppedBefore = reps.segDropped;
   int n = reps.update(aVert, an, gn, dt);
   for (int i = 0; i < n; i++) sendRep(reps.reps[i]);
+  // Diagnostyka: kazdy koniec ruchu, takze bez powtorzenia.
+  if (Serial && mode == MODE_DEBUG) {
+    if (reps.segEnded != endedBefore) {
+      char line[96];
+      snprintf(line, sizeof(line), "# koniec ruchu | powtorzen: %d | korekta dryfu: %+.2f m/s%s\n",
+               n, reps.lastDrift, fabsf(reps.lastDrift) > reps.bigDriftMs ? " (duza)" : "");
+      Serial.print(line);
+    } else if (reps.segDropped != droppedBefore) {
+      Serial.println("# ruch odrzucony (za dlugi albo niemozliwa predkosc)");
+    }
+  }
 
   if (fabsf(reps.liveV) > fabsf(peakLiveV)) peakLiveV = reps.liveV;
   lastAx = ax; lastAy = ay; lastAz = az;

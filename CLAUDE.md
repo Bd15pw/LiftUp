@@ -91,7 +91,7 @@ Testy w ręku: dryf pojawiał się, gdy płytka była nawet lekko obracana (zmie
 
 | Plik | Opis |
 |---|---|
-| `firmware/liftup-firmware/liftup-firmware.ino` | Firmware 2.3-krok2: bezpośredni odczyt czujnika ok. 130–210 Hz z mierzonym `dt` (micros) dla każdej próbki; przerwa > 50 ms przerywa bieżący odcinek. FIFO z 2.2 nie działało na płytce (wypadanie z trybu paczek, przepełnienia, rozjechane dane) — porzucone, fuzja (Mahony), licznik powtórzeń z korektą dryfu, BLE tekst + binarnie, tryby DEBUG/RAW/STOP, komendy RESET (tylko licznik), CAL, INFO. |
+| `firmware/liftup-firmware/liftup-firmware.ino` | Firmware 2.4-krok2 (2.4: cisza > 1,5 s zawsze kończy ruch; linia `# koniec ruchu` z korektą dryfu): bezpośredni odczyt czujnika ok. 130–210 Hz z mierzonym `dt` (micros) dla każdej próbki; przerwa > 50 ms przerywa bieżący odcinek. FIFO z 2.2 nie działało na płytce (wypadanie z trybu paczek, przepełnienia, rozjechane dane) — porzucone, fuzja (Mahony), licznik powtórzeń z korektą dryfu, BLE tekst + binarnie, tryby DEBUG/RAW/STOP, komendy RESET (tylko licznik), CAL, INFO. |
 | `firmware/liftup-firmware/rep_detector.h` | Licznik powtórzeń: cisza → odcinek ruchu → korekta dryfu → fazy w górę (średnia/szczyt/zakres/czas). Czysty C++. |
 | `tools/test/test_reps.cpp` | Testy licznika na symulowanych seriach: `g++ -O2 -I firmware/liftup-firmware tools/test/test_reps.cpp -o /tmp/r && /tmp/r`. |
 | `docs/TEST-KROK2.md` | Testy kroku 2 na biurku (miarka 50 cm). |

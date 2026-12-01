@@ -175,6 +175,21 @@ int main() {
     s.rest(1.0f, s.restNoiseG);
     expectReps("Przysiad 3x, nierowne probkowanie ~135 Hz", runJitter(s, d, 0.35f), mv, rom);
   }
+  // 7) Ruch z duzym bledem (jak machanie w reku): predkosc nie wraca do 0,
+  //    ale po 2 s spokoju ruch i tak musi sie zakonczyc.
+  {
+    Sim s;
+    RepDetector d;
+    s.rest(1.0f, s.restNoiseG);
+    s.biasG = 0.06f;
+    s.sine(0.4f, 0.6f);
+    s.sine(-0.4f, 0.8f);
+    s.biasG = 0.0f;
+    s.rest(2.0f, s.restNoiseG);
+    run(s, d);
+    printf("\n== Duzy dryf, potem spokoj ==\n");
+    check(d.segEnded == 1 && !d.inSegment, "ruch zakonczony po spokoju", d.segEnded, 1);
+  }
   // 5) Seria sie zaczyna, gdy urzadzenie juz lezy (bez ruchu) - zero powtorzen.
   {
     Sim s; s.biasG = 0.01f;

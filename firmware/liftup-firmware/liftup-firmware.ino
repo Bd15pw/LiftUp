@@ -1,8 +1,8 @@
-// LIFT UP - firmware, krok 2 (wersja 2.2-krok2)
+// LIFT UP - firmware, krok 2 (wersja 2.3-krok2)
 //
 // Co robi ta wersja:
-//  - czujnik sam zbiera pomiary 208 razy na sekunde do swojego bufora (FIFO),
-//    plytka odbiera je paczkami - Bluetooth nie spowalnia juz pomiaru,
+//  - czyta czujnik tak czesto, jak pozwala petla (ok. 130-210 Hz), i dla
+//    kazdej probki mierzy rzeczywisty czas od poprzedniej (micros),
 //  - wyznacza pion zyroskopem + akcelerometrem (filtr Mahony),
 //  - liczy powtorzenia: srednia i szczytowa predkosc fazy w gore, zakres
 //    ruchu i czas (rep_detector.h), z korekta dryfu w kazdym ruchu,
@@ -25,7 +25,7 @@
 
 bool readIMU(float &ax, float &ay, float &az, float &gx, float &gy, float &gz);
 
-const char *FW_VERSION = "2.2-krok2";
+const char *FW_VERSION = "2.3-krok2";
 const uint8_t ALGO_VERSION = 2;
 
 LSM6DS3 myIMU(I2C_MODE, 0x6A);
@@ -42,21 +42,16 @@ BLECharacteristic repCharacteristic("19B10003-E8F2-537E-4F6C-D104768A1214",
                                     BLERead | BLENotify, 12);
 
 // --- Rejestry czujnika (LSM6DS3TR-C) ---
-const uint8_t REG_FIFO_CTRL3 = 0x08;
-const uint8_t REG_FIFO_CTRL5 = 0x0A;
-const uint8_t REG_FIFO_STATUS1 = 0x3A;
-const uint8_t REG_FIFO_STATUS3 = 0x3C;
-const uint8_t REG_FIFO_DATA_OUT_L = 0x3E;
 const uint8_t REG_OUTX_L_G = 0x22;
-const uint8_t FIFO_CTRL5_CONTINUOUS_208HZ = 0x2E;  // ODR_FIFO=208 Hz, tryb ciagly
 
 // --- Probkowanie ---
-float sampleDt = 1.0f / 208.0f;       // douczane z zegara plytki
-unsigned long rateStartUs = 0;
-unsigned long rateSamples = 0;
+const unsigned long MIN_PERIOD_US = 4800;  // max ok. 208 Hz (czujnik daje 416 Hz)
+unsigned long lastSampleUs = 0;
+unsigned long startUs = 0;
 unsigned long sampleIndex = 0;
-bool fifoBurst = true;                // false = odczyt slowo po slowie (wolniejszy)
-unsigned long fifoOverruns = 0;
+unsigned long rateStartUs = 0;            // do pomiaru sredniej czestotliwosci (INFO)
+unsigned long rateSamples = 0;
+unsigned long longGaps = 0;               // przerwy > 50 ms (np. przez Bluetooth)
 
 // --- Stan pomiaru ---
 liftup::Mahony fusion;
@@ -105,7 +100,7 @@ void setup() {
 
   // Ustawienia czujnika - MUSZA byc przed begin().
   myIMU.settings.accelRange = 16;        // +-16 g
-  myIMU.settings.accelSampleRate = 416;  // Hz (FIFO bierze co druga = 208 Hz)
+  myIMU.settings.accelSampleRate = 416;  // Hz (czytamy co ok. 5 ms)
   myIMU.settings.accelBandWidth = 200;   // Hz
   myIMU.settings.gyroRange = 2000;       // +-2000 st/s
   myIMU.settings.gyroSampleRate = 416;   // Hz
@@ -133,18 +128,8 @@ void setup() {
   Serial.println(FW_VERSION);
   Serial.println("BLE uruchomione. Urzadzenie widoczne jako 'Bartek-LiftUp'.");
 
-  // FIFO: zyroskop + akcelerometr bez pomijania probek, 208 Hz, tryb ciagly.
-  myIMU.writeRegister(REG_FIFO_CTRL3, 0x09);
-
+  reps.quietWindow = 24;  // ok. 150-200 ms przy 130-210 Hz
   calibrate();
-}
-
-// Wyczyszczenie bufora czujnika i start od zera.
-void fifoRestart() {
-  myIMU.writeRegister(REG_FIFO_CTRL5, 0x00);  // tryb bypass = wyczyszczenie
-  myIMU.writeRegister(REG_FIFO_CTRL5, FIFO_CTRL5_CONTINUOUS_208HZ);
-  rateStartUs = micros();
-  rateSamples = 0;
 }
 
 // Kalibracja: 1 s w bezruchu. Bias zyroskopu, dlugosc grawitacji, poczatkowy
@@ -192,7 +177,9 @@ void calibrate() {
     Serial.print(gyroBiasX, 2); Serial.print(", ");
     Serial.print(gyroBiasY, 2); Serial.print(", ");
     Serial.println(gyroBiasZ, 2);
-    fifoRestart();
+    lastSampleUs = micros();
+    rateStartUs = lastSampleUs;
+    rateSamples = 0;
     sendStatus("READY");
     return;
   }
@@ -208,84 +195,28 @@ void loop() {
     controlCharacteristic.readValue(buf, len);
     handleCommand(buf);
   }
-  readFifo();
+  readSensor();
   output();
 }
 
-// ---------------------------------------------------------------------------
-// Bufor FIFO czujnika
-// ---------------------------------------------------------------------------
-
-int fifoPattern() {
-  uint8_t b[2];
-  myIMU.readRegisterRegion(b, REG_FIFO_STATUS3, 2);
-  return b[0] | ((b[1] & 0x03) << 8);
-}
-
-// Jedno 16-bitowe slowo z FIFO.
-int16_t fifoWord() {
-  uint8_t b[2];
-  myIMU.readRegisterRegion(b, REG_FIFO_DATA_OUT_L, 2);
-  return (int16_t)(b[0] | (b[1] << 8));
-}
-
-// Ustawia odczyt na poczatek probki (zyroskop X).
-void fifoAlign() {
-  int p = fifoPattern();
-  while (p != 0) {
-    fifoWord();
-    p = (p + 1) % 6;
-  }
-}
-
-void readFifo() {
-  uint8_t st[2];
-  myIMU.readRegisterRegion(st, REG_FIFO_STATUS1, 2);
-  if (st[1] & 0x40) {  // OVER_RUN - bufor sie przepelnil, czesc probek przepadla
-    fifoOverruns++;
+// Odczyt czujnika, gdy minelo >= 4,8 ms od poprzedniego. Rzeczywisty czas
+// miedzy probkami (dt) idzie do obliczen, wiec nierowne odstepy nie psuja
+// predkosci.
+void readSensor() {
+  unsigned long now = micros();
+  if (now - lastSampleUs < MIN_PERIOD_US) return;
+  float ax, ay, az, gx, gy, gz;
+  if (!readIMU(ax, ay, az, gx, gy, gz)) return;
+  float dt = (now - lastSampleUs) * 1e-6f;
+  lastSampleUs = now;
+  if (dt > 0.05f) {
+    // Petla stala za dlugo (np. Bluetooth). Biezacego ruchu nie da sie
+    // dokladnie policzyc - zaczynamy od nastepnej ciszy.
+    longGaps++;
     reps.abortSegment();
-    fifoRestart();
-    return;
+    dt = 0.05f;
   }
-  int words = st[0] | ((st[1] & 0x07) << 8);
-  int samples = words / 6;
-  if (samples <= 0) return;
-  if (samples > 16) samples = 16;  // reszta w nastepnym obiegu petli
-
-  fifoAlign();
-  for (int i = 0; i < samples; i++) {
-    int16_t raw[6];
-    if (fifoBurst) {
-      uint8_t b[12];
-      myIMU.readRegisterRegion(b, REG_FIFO_DATA_OUT_L, 12);
-      for (int k = 0; k < 6; k++) raw[k] = (int16_t)(b[2 * k] | (b[2 * k + 1] << 8));
-    } else {
-      for (int k = 0; k < 6; k++) raw[k] = fifoWord();
-    }
-    processSample(myIMU.calcAccel(raw[3]), myIMU.calcAccel(raw[4]), myIMU.calcAccel(raw[5]),
-                  myIMU.calcGyro(raw[0]), myIMU.calcGyro(raw[1]), myIMU.calcGyro(raw[2]));
-  }
-  // Kontrola: po pelnych probkach odczyt musi byc znow na zyroskopie X.
-  // Jesli nie, ten czujnik nie obsluguje odczytu 12 bajtow naraz z FIFO -
-  // przechodzimy na odczyt slowo po slowie.
-  if (fifoBurst && fifoPattern() != 0) {
-    fifoBurst = false;
-    reps.abortSegment();
-    if (Serial) Serial.println("# FIFO: przelaczam na odczyt slowo po slowie");
-  }
-
-  // Rzeczywista czestotliwosc czujnika (zegar czujnika nie jest idealny).
-  rateSamples += samples;
-  unsigned long el = micros() - rateStartUs;
-  if (el > 5000000UL && rateSamples > 500) {
-    float dt = (el * 1e-6f) / rateSamples;
-    if (dt > 1.0f / 250.0f && dt < 1.0f / 170.0f) {
-      sampleDt = 0.8f * sampleDt + 0.2f * dt;
-      reps.sampleDt = sampleDt;
-    }
-    rateStartUs = micros();
-    rateSamples = 0;
-  }
+  processSample(ax, ay, az, gx, gy, gz, dt);
 }
 
 // Odczyt 6 osi wprost z rejestrow (uzywany przy kalibracji).
@@ -303,8 +234,7 @@ bool readIMU(float &ax, float &ay, float &az, float &gx, float &gy, float &gz) {
 // Jedna probka
 // ---------------------------------------------------------------------------
 
-void processSample(float ax, float ay, float az, float gx, float gy, float gz) {
-  float dt = sampleDt;
+void processSample(float ax, float ay, float az, float gx, float gy, float gz, float dt) {
   gx -= gyroBiasX;
   gy -= gyroBiasY;
   gz -= gyroBiasZ;
@@ -330,7 +260,7 @@ void processSample(float ax, float ay, float az, float gx, float gy, float gz) {
   setLed(isStill);
 
   float gn = sqrtf(gx * gx + gy * gy + gz * gz);
-  int n = reps.update(aVert, an, gn);
+  int n = reps.update(aVert, an, gn, dt);
   for (int i = 0; i < n; i++) sendRep(reps.reps[i]);
 
   if (fabsf(reps.liveV) > fabsf(peakLiveV)) peakLiveV = reps.liveV;
@@ -338,6 +268,7 @@ void processSample(float ax, float ay, float az, float gx, float gy, float gz) {
   lastGx = gx; lastGy = gy; lastGz = gz;
   lastAVert = aVert;
   sampleIndex++;
+  rateSamples++;
   samplesSinceDebug++;
 
   if (mode == MODE_RAW && Serial) {
@@ -345,7 +276,7 @@ void processSample(float ax, float ay, float az, float gx, float gy, float gz) {
     char line[128];
     snprintf(line, sizeof(line),
              "%lu,%.4f,%.4f,%.4f,%.2f,%.2f,%.2f,%.4f,%.3f,%d,%d\n",
-             (unsigned long)(sampleIndex * sampleDt * 1000.0f), ax, ay, az, gx, gy, gz,
+             (unsigned long)((lastSampleUs - startUs) / 1000UL), ax, ay, az, gx, gy, gz,
              aVert, reps.liveV, isStill ? 1 : 0, reps.quiet ? 1 : 0);
     Serial.print(line);
   }
@@ -420,6 +351,7 @@ void handleCommand(const char *cmd) {
   if (strcmp(cmd, "RAW") == 0) {
     mode = MODE_RAW;
     Serial.println("# RAW start");
+    startUs = micros();
     Serial.println("t_ms,ax_g,ay_g,az_g,gx_dps,gy_dps,gz_dps,a_pion_g,v_ms,bezruch,cisza");
   } else if (strcmp(cmd, "DEBUG") == 0) {
     mode = MODE_DEBUG;
@@ -436,9 +368,12 @@ void handleCommand(const char *cmd) {
     calibrate();
   } else if (strcmp(cmd, "INFO") == 0) {
     Serial.print("# firmware "); Serial.println(FW_VERSION);
-    Serial.print("# czestotliwosc [Hz]: "); Serial.println(1.0f / sampleDt, 1);
-    Serial.print("# FIFO odczyt: "); Serial.println(fifoBurst ? "paczkami" : "slowo po slowie");
-    Serial.print("# przepelnienia FIFO: "); Serial.println((float)fifoOverruns, 0);
+    // srednia od poprzedniego INFO (albo od kalibracji)
+    float el = (micros() - rateStartUs) * 1e-6f;
+    Serial.print("# srednia czestotliwosc [Hz]: "); Serial.println(el > 0 ? rateSamples / el : 0, 1);
+    rateStartUs = micros();
+    rateSamples = 0;
+    Serial.print("# przerwy > 50 ms: "); Serial.println((float)longGaps, 0);
     Serial.print("# blad pionu (bias) [g]: "); Serial.println(reps.aBias, 4);
   } else {
     Serial.print("# Nieznana komenda: ");

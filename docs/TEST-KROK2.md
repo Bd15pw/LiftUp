@@ -1,16 +1,16 @@
 # Test firmware krok 2 (licznik powtórzeń)
 
-Wgrywasz tak samo jak w kroku 1 (patrz `INSTALACJA.md`, punkty 5–6). Po wgraniu w Serial Monitorze (115200, **New Line**) pierwsza linia to `LIFT UP firmware 2.2-krok2`.
+Wgrywasz tak samo jak w kroku 1 (patrz `INSTALACJA.md`, punkty 5–6). Po wgraniu w Serial Monitorze (115200, **New Line**) pierwsza linia to `LIFT UP firmware 2.3-krok2`.
 
 ## Co nowego widać w Serial Monitorze
 
 Linia podglądu (10× na sekundę):
 ```
-przechyl:   0.8 st | a_pion: -0.001 g | v: +0.00 m/s | max v: +0.00 | cisza | 208 Hz
+przechyl:   0.8 st | a_pion: -0.001 g | v: +0.00 m/s | max v: +0.00 | cisza | 180 Hz
 ```
 - `cisza` – ciężar stoi, `ruch ` – trwa ruch, `czeka` – drga, ale jeszcze nie ruch.
 - `v` – bieżąca prędkość w ruchu (bez korekty dryfu, tylko podgląd).
-- Hz powinno być stale ok. **208**.
+- Hz to liczba pomiarów na sekundę: zwykle **130–210**, może skakać. To normalne, każdy pomiar ma zapisany swój dokładny czas.
 
 Po każdym powtórzeniu, gdy ciężar się zatrzyma, pojawia się:
 ```
@@ -26,8 +26,8 @@ Na końcu każdego ruchu **przytrzymaj płytkę nieruchomo ok. 1 s**: oprzyj rę
 
 | Test | Co zrobić | Czego się spodziewam |
 | --- | --- | --- |
-| A. Spokój | Płytka leży 10 s | `cisza`, ok. 208 Hz, **żadnego** `# POWT` |
-| B. INFO | Wpisz `INFO` | `FIFO odczyt: paczkami`, częstotliwość ok. 200–215 Hz |
+| A. Spokój | Płytka leży 10 s | `cisza`, 130–210 Hz, **żadnego** `# POWT` |
+| B. INFO | Wpisz `INFO` | średnia częstotliwość 130–210 Hz, `przerwy > 50 ms` blisko 0 |
 | C. Miarka 50 cm | Przyklej miarkę do futryny. Trzymaj płytkę przy znaczniku 100 cm (1 s), przesuń do 150 cm i przytrzymaj (1 s). Powtórz 5× | 5 linii `# POWT`, zakres ok. **50 cm** (±5 cm) |
 | D. W dół | Ze 150 cm na 100 cm i przytrzymaj | **brak** nowego `# POWT` |
 | E. „Przysiad” | Stój, płytka w ręku przy brzuchu. 1 s spokoju, zrób przysiad i wstań, 1 s spokoju | 1 powtórzenie, zakres podobny do głębokości przysiadu |

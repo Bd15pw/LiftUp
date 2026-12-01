@@ -91,7 +91,7 @@ Testy w ręku: dryf pojawiał się, gdy płytka była nawet lekko obracana (zmie
 
 | Plik | Opis |
 |---|---|
-| `firmware/liftup-firmware/liftup-firmware.ino` | Firmware 2.2-krok2: FIFO czujnika 208 Hz, fuzja (Mahony), licznik powtórzeń z korektą dryfu, BLE tekst + binarnie, tryby DEBUG/RAW/STOP, komendy RESET (tylko licznik), CAL, INFO. |
+| `firmware/liftup-firmware/liftup-firmware.ino` | Firmware 2.3-krok2: bezpośredni odczyt czujnika ok. 130–210 Hz z mierzonym `dt` (micros) dla każdej próbki; przerwa > 50 ms przerywa bieżący odcinek. FIFO z 2.2 nie działało na płytce (wypadanie z trybu paczek, przepełnienia, rozjechane dane) — porzucone, fuzja (Mahony), licznik powtórzeń z korektą dryfu, BLE tekst + binarnie, tryby DEBUG/RAW/STOP, komendy RESET (tylko licznik), CAL, INFO. |
 | `firmware/liftup-firmware/rep_detector.h` | Licznik powtórzeń: cisza → odcinek ruchu → korekta dryfu → fazy w górę (średnia/szczyt/zakres/czas). Czysty C++. |
 | `tools/test/test_reps.cpp` | Testy licznika na symulowanych seriach: `g++ -O2 -I firmware/liftup-firmware tools/test/test_reps.cpp -o /tmp/r && /tmp/r`. |
 | `docs/TEST-KROK2.md` | Testy kroku 2 na biurku (miarka 50 cm). |
@@ -117,7 +117,7 @@ Przycisk Połącz/Rozłącz, status, duży licznik powtórzeń, ostatnia prędko
 
 - **Aplikacja webowa — wykres:** `addRepToChart` ma pozostałości po zmianie struktury danych; tooltip czyta `item.raw.actualV`, a dane to już zwykłe liczby → tooltip prawdopodobnie nie pokaże prędkości poprawnie. Naprawić (np. trzymać osobną tablicę prędkości rzeczywistych) i uprościć funkcję. Aplikacja **nie była jeszcze przetestowana** na telefonie z płytką.
 - **Firmware — `while (!Serial);` w `setup()`**: na baterii (bez komputera) program **zawiesi się na starcie**. Przed pracą na baterii usunąć lub zastąpić limitem czasu.
-- `delay(20)` w pętli = ok. 50 Hz próbkowania; całkowanie używa `dt` z `millis()` (rozdzielczość 1 ms). Rozważyć stałą częstotliwość próbkowania IMU i odczyt przez przerwanie/FIFO dla większej dokładności.
+- (wersja 1) `delay(20)` = ok. 50 Hz. Od 2.3: odczyt co ≥ 4,8 ms, `dt` z `micros()`; FIFO LSM6DS3 próbowane w 2.2 i porzucone (nie działało na sprzęcie).
 - Zaobserwowane wartości V rzędu 3.67 m/s w testach ręką są nierealne dla sztangi — zweryfikować na prawdziwych ruchach.
 - Licznik `repCount` nie resetuje się między seriami bez komendy `RESET` lub restartu płytki.
 

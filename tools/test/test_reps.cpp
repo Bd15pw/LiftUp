@@ -61,7 +61,24 @@ struct Sim {
 static std::vector<Rep> run(Sim &s, RepDetector &d) {
   std::vector<Rep> out;
   for (size_t i = 0; i < s.aVert.size(); i++) {
-    int n = d.update(s.aVert[i], s.accNorm[i], s.gyro[i]);
+    int n = d.update(s.aVert[i], s.accNorm[i], s.gyro[i], DT);
+    for (int k = 0; k < n; k++) out.push_back(d.reps[k]);
+  }
+  return out;
+}
+
+// Jak run(), ale czesc probek "ginie" (petla nie nadaza, jak na plytce przy
+// Bluetooth): kolejna probka ma wtedy dluzszy dt. Srednio ok. 130-150 Hz.
+static std::vector<Rep> runJitter(Sim &s, RepDetector &d, float dropProb) {
+  std::vector<Rep> out;
+  std::mt19937 rng(7);
+  std::uniform_real_distribution<float> u(0.0f, 1.0f);
+  float dt = 0;
+  for (size_t i = 0; i < s.aVert.size(); i++) {
+    dt += DT;
+    if (u(rng) < dropProb) continue;
+    int n = d.update(s.aVert[i], s.accNorm[i], s.gyro[i], dt);
+    dt = 0;
     for (int k = 0; k < n; k++) out.push_back(d.reps[k]);
   }
   return out;
@@ -142,6 +159,21 @@ int main() {
     float rom = 0.20f * 0.25f + 0.20f * 1.5f;           // rozpedzanie/hamowanie + staly odcinek
     float mean = rom / (0.25f * 2 + 1.5f);
     expectReps("Wolne powtorzenie 0.2 m/s (grind)", run(s, d), {mean}, {rom});
+  }
+  // 6) Przysiad jak w 1), ale z nierownym probkowaniem (ok. 35% probek ginie).
+  {
+    Sim s; s.biasG = 0.01f;
+    RepDetector d;
+    d.quietWindow = 24;
+    std::vector<float> mv = {0.60f, 0.50f, 0.40f}, rom = {0.5f, 0.5f, 0.5f};
+    s.rest(1.5f, s.restNoiseG);
+    for (float m : mv) {
+      s.sine(-0.5f, 1.2f);
+      s.sine(0.5f, 0.5f / m);
+      s.rest(0.8f, 0.006f);
+    }
+    s.rest(1.0f, s.restNoiseG);
+    expectReps("Przysiad 3x, nierowne probkowanie ~135 Hz", runJitter(s, d, 0.35f), mv, rom);
   }
   // 5) Seria sie zaczyna, gdy urzadzenie juz lezy (bez ruchu) - zero powtorzen.
   {

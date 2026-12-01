@@ -39,9 +39,8 @@ const uint8_t REP_FLAG_BIG_DRIFT = 0x01;  // duza korekta dryfu - wynik mniej pe
 class RepDetector {
  public:
   // --- Parametry (do strojenia na nagraniach RAW) ---
-  float sampleDt = 1.0f / 208.0f;  // czas miedzy probkami [s]
   float gRef = 1.0f;               // grawitacja zmierzona w bezruchu [g]
-  int quietWindow = 32;            // okno ciszy w probkach (32 = ok. 150 ms)
+  int quietWindow = 32;            // okno ciszy w probkach (ok. 150-200 ms)
   float quietAccelStdG = 0.015f;   // max drgania |a| w ciszy [g]
   float quietGyroDps = 15.0f;      // max obrot w ciszy [st/s]
   float quietMeanTolG = 0.05f;     // max odchylka sredniego |a| od gRef [g]
@@ -56,9 +55,10 @@ class RepDetector {
   // predkosci tez "nie drga"): cisza konczy odcinek tylko, gdy biezaca
   // predkosc jest bliska zera ALBO cisza trwa dlugo.
   float vQuietMax = 0.10f;         // [m/s]
-  int quietLong = 416;             // probki (ok. 2 s)
+  int quietLong = 400;             // probki (ok. 2 s)
+  float maxBiasG = 0.03f;          // wiekszego bledu nie douczamy [g]
 
-  static const int MAX_SEG = 208 * 20;  // max 20 s ruchu bez pauzy
+  static const int MAX_SEG = 4400;      // ok. 20 s ruchu bez pauzy
   static const int PREROLL = 12;        // probki sprzed startu odcinka
   static const int MAX_WIN = 64;
   static const int MAX_REPS = 16;       // max powtorzen z jednego odcinka
@@ -89,20 +89,25 @@ class RepDetector {
   }
 
   // Jedna probka. aVertG = pionowe przyspieszenie liniowe [g] (z fuzji),
-  // accNormG = |a| surowe [g], gyroDps = |zyroskop| po odjeciu biasu [st/s].
+  // accNormG = |a| surowe [g], gyroDps = |zyroskop| po odjeciu biasu [st/s],
+  // dt = czas od poprzedniej probki [s] (moze sie zmieniac).
   // Zwraca liczbe nowych powtorzen (sa w reps[0..n-1]).
-  int update(float aVertG, float accNormG, float gyroDps) {
+  int update(float aVertG, float accNormG, float gyroDps, float dt) {
     newReps = 0;
     quiet = updateQuiet(aVertG, accNormG, gyroDps);
     quietCount_ = quiet ? quietCount_ + 1 : 0;
 
     // W ciszy ciezar stoi, wiec srednie pionowe przyspieszenie to blad
     // czujnika. Douczamy go i odejmujemy w kolejnym ruchu.
-    if (quiet && !inSegment) aBias += 0.05f * (aWinMean_ - aBias);
+    // Tylko male wartosci: duzy "blad" w ciszy oznacza, ze to pion jest
+    // chwilowo zle wyznaczony, a nie czujnik - tego nie wolno sie nauczyc.
+    if (quiet && !inSegment && fabsf(aWinMean_) < maxBiasG)
+      aBias += 0.05f * (aWinMean_ - aBias);
     aVertG -= aBias;
 
     // historia do "rozbiegu" odcinka
     pre_[preHead_] = aVertG;
+    preDt_[preHead_] = dt;
     preHead_ = (preHead_ + 1) % PREROLL;
     if (preCount_ < PREROLL) preCount_++;
 
@@ -113,8 +118,11 @@ class RepDetector {
     }
 
     if (segLen_ < MAX_SEG) {
-      seg_[segLen_++] = aVertG;
-      liveV += aVertG * 9.81f * sampleDt;
+      seg_[segLen_] = aVertG;
+      segDt_[segLen_++] = dt;
+      liveV += aVertG * 9.81f * dt;
+      // Predkosc niemozliwa dla ciezaru = cos poszlo zle (np. upadek plytki).
+      if (fabsf(liveV) > 5.0f) { abortSegment(); return 0; }
     } else {
       // Za dlugo bez pauzy - nie da sie skorygowac dryfu. Odrzucamy.
       inSegment = false;
@@ -131,8 +139,10 @@ class RepDetector {
 
  private:
   float seg_[MAX_SEG];
+  float segDt_[MAX_SEG];
   int segLen_ = 0;
   float pre_[PREROLL];
+  float preDt_[PREROLL];
   int preHead_ = 0, preCount_ = 0;
   float win_[MAX_WIN];
   float aWin_[MAX_WIN];
@@ -167,26 +177,31 @@ class RepDetector {
     // dokladamy ostatnie probki sprzed wykrycia ruchu (najstarsze najpierw)
     for (int k = 0; k < preCount_; k++) {
       int idx = (preHead_ - preCount_ + k + PREROLL) % PREROLL;
-      seg_[segLen_++] = pre_[idx];
-      liveV += pre_[idx] * 9.81f * sampleDt;
+      seg_[segLen_] = pre_[idx];
+      segDt_[segLen_++] = preDt_[idx];
+      liveV += pre_[idx] * 9.81f * preDt_[idx];
     }
   }
 
   void analyzeSegment() {
     int n = segLen_;
-    float dt = sampleDt;
     if (n < 10) return;
 
     // 1) przyspieszenie -> predkosc (w miejscu, tablica seg_ staje sie v)
-    float v = 0;
+    float v = 0, total = 0;
     for (int i = 0; i < n; i++) {
-      v += seg_[i] * 9.81f * dt;
+      v += seg_[i] * 9.81f * segDt_[i];
       seg_[i] = v;
+      total += segDt_[i];
     }
-    // 2) korekta dryfu: na koncu ma byc 0
+    // 2) korekta dryfu: na koncu ma byc 0, odejmujemy liniowo w czasie
     float drift = seg_[n - 1];
     lastDrift = drift;
-    for (int i = 0; i < n; i++) seg_[i] -= drift * (float)(i + 1) / (float)n;
+    float t = 0;
+    for (int i = 0; i < n; i++) {
+      t += segDt_[i];
+      seg_[i] -= drift * t / total;
+    }
     uint8_t flags = fabsf(drift) > bigDriftMs ? REP_FLAG_BIG_DRIFT : 0;
 
     // 3) fazy w gore
@@ -197,12 +212,12 @@ class RepDetector {
       while (s > 0 && seg_[s - 1] > vEdge) s--;
       int e = i;
       while (e < n - 1 && seg_[e + 1] > vEdge) e++;
-      float disp = 0, peak = 0;
+      float disp = 0, peak = 0, dur = 0;
       for (int k = s; k <= e; k++) {
-        disp += seg_[k] * dt;
+        disp += seg_[k] * segDt_[k];
+        dur += segDt_[k];
         if (seg_[k] > peak) peak = seg_[k];
       }
-      float dur = (e - s + 1) * dt;
       if (disp >= minRomM && peak >= minPeakVel && dur >= minDuration) {
         Rep &r = reps[newReps++];
         r.number = ++repTotal;

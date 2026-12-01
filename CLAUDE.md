@@ -53,6 +53,8 @@ Uwaga bezpieczeństwa: podczas tej sesji użytkownik wpisał hasło do macOS jaw
 
 ## 4. Jak działa pomiar (algorytm)
 
+> **Plan v2 (zatwierdzony 2026-11-29):** projekt techniczny https://claude.ai/artifact/U8dYbq4zDECanUh23v7nXk. Krok 1 (fuzja, 200 Hz, RAW) jest w kodzie. Krok 2: odcinki ruchu od bezruchu do bezruchu, liniowa korekta dryfu, średnia/szczytowa prędkość fazy w górę, zakres ruchu, binarny protokół BLE. Opis poniżej dotyczy **starej wersji 1** i stary licznik miał błąd: raportował prędkość fazy w dół (przysiad/ławka) zamiast fazy w górę.
+
 1. **Kalibracja** (płytka nieruchomo, w docelowej orientacji, ~1 s / 200 próbek): uśrednienie wektora grawitacji (`gravX/Y/Z`) i wybór **osi dominującej** (największa |wartość|) jako osi pionowej ruchu. Znak osi ustalany względem grawitacji, żeby "w górę" było dodatnie.
 2. **Przyspieszenie** = odczyt − grawitacja skalibrowana. Do całkowania używane jest **przyspieszenie ze znakiem tylko na osi dominującej** (rotację i pozostałe osie ignorujemy — sztanga w tych ćwiczeniach porusza się głównie góra-dół; płytka jest przyczepiona do gryfu i nie obraca się znacząco).
 3. **Prędkość** = całkowanie przyspieszenia (`v += a·9.81·dt`).
@@ -87,8 +89,12 @@ Testy w ręku: dryf pojawiał się, gdy płytka była nawet lekko obracana (zmie
 
 | Plik | Opis |
 |---|---|
-| `liftup-firmware.ino` | Aktualny firmware (IMU + licznik powtórzeń + BLE + RESET z kalibracją). |
-| `vbt-tracker.html` | Aplikacja webowa (Web Bluetooth + Chart.js + IndexedDB). Pojedynczy plik. |
+| `firmware/liftup-firmware/liftup-firmware.ino` | Firmware. Od wersji 2.0-krok1: 200 Hz, fuzja czujników (Mahony), wykrywanie bezruchu, tryby DEBUG/RAW/STOP, komenda CAL. **Licznik powtórzeń tymczasowo usunięty** (wraca w kroku 2). |
+| `firmware/liftup-firmware/imu_fusion.h` | Filtr Mahony + detektor bezruchu, czysty C++ (kompiluje się też na PC). |
+| `tools/test/test_fusion.cpp` | Testy fuzji na PC: `g++ -I firmware/liftup-firmware tools/test/test_fusion.cpp -o /tmp/t && /tmp/t`. |
+| `tools/record_raw.py` | Nagrywanie trybu RAW z USB do CSV (pyserial). |
+| `docs/INSTALACJA.md` | Instalacja Arduino IDE od zera na macOS i testy na biurku. |
+| `app/vbt-tracker.html` | Aplikacja webowa (Web Bluetooth + Chart.js + IndexedDB). Pojedynczy plik. |
 | Pliki STL obudowy | Powstały we wcześniejszej sesji — **nie ma ich w tej paczce**; skopiować ręcznie z miejsca, gdzie były zapisane. |
 | `Zrzut_ekranu_2026-07-22_o_18_04_10.png`, `20260722_2138585178907168361772205.jpg` | Zrzut menu Arduino IDE oraz zdjęcie spodu płytki (pady BAT). Dostępne w uploadach rozmowy. |
 

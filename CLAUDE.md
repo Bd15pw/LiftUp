@@ -15,6 +15,8 @@ Etapy: (1) działający koncept na USB → (2) BLE → (3) aplikacja webowa jako
 
 ## 2. Sprzęt
 
+> **Od 2026-12-14 główne urządzenie: M5StickS3** (ESP32-S3, IMU BMI270, ekran 135×240, przyciski KEY1=A (G11), KEY2=B (G12), bateria 250 mAh, PMIC M5PM1). Firmware: `firmware/liftup-sticks3/`, instrukcja: `docs/INSTALACJA-STICKS3.md`. Menu na ekranie: LIFT (działa) / JUMP / RSI (na razie „Wkrotce”; docelowo wysokość skoku i RSI). Ten sam protokół BLE co XIAO. Opis XIAO poniżej zostaje jako historia.
+
 - **Seeed XIAO nRF52840 Sense** (wbudowany IMU LSM6DS3TR-C: akcelerometr + żyroskop, adres I2C 0x6A). Nic dodatkowego nie trzeba dokupować do pomiaru.
 - Komputer: **MacBook Air 2013** (porty USB-A) → potrzebny kabel **USB-A ↔ USB-C przesyłający dane** (kabel tylko do ładowania nie zadziała).
 - Telefon: Android (Chrome) do testów BLE i aplikacji webowej. Web Bluetooth **nie działa na iPhonie**.
@@ -90,6 +92,7 @@ Testy w ręku: dryf pojawiał się, gdy płytka była nawet lekko obracana (zmie
 | Plik | Opis |
 |---|---|
 | `firmware/liftup-firmware/liftup-firmware.ino` | Firmware. Od wersji 2.0-krok1: 200 Hz, fuzja czujników (Mahony), wykrywanie bezruchu, tryby DEBUG/RAW/STOP, komenda CAL. **Licznik powtórzeń tymczasowo usunięty** (wraca w kroku 2). |
+| `firmware/liftup-sticks3/liftup-sticks3.ino` | Firmware M5StickS3 (3.0-sticks3): menu LIFT/JUMP/RSI, licznik powtórzeń z kroku 2 (kopie `imu_fusion.h`, `rep_detector.h`), ekran, BLE (biblioteka BLE z pakietu ESP32), BMI270 ustawiony na 200 Hz. |
 | `firmware/liftup-firmware/imu_fusion.h` | Filtr Mahony + detektor bezruchu, czysty C++ (kompiluje się też na PC). |
 | `tools/test/test_fusion.cpp` | Testy fuzji na PC: `g++ -I firmware/liftup-firmware tools/test/test_fusion.cpp -o /tmp/t && /tmp/t`. |
 | `tools/record_raw.py` | Nagrywanie trybu RAW z USB do CSV (pyserial). |

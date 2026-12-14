@@ -42,7 +42,7 @@ Bluetooth jest już wbudowany w pakiet M5Stack. **Nie** instaluj `ArduinoBLE` do
 1. Pobierz ZIP z kodem (link podaję w wiadomości; po zatwierdzeniu zmian będzie to gałąź `main` → zielony przycisk **Code → Download ZIP**).
 2. Rozpakuj go (dwuklik).
 3. Otwórz folder `firmware/liftup-sticks3` i **kliknij dwa razy** plik `liftup-sticks3.ino`. Otworzy się w Arduino IDE.
-   U góry powinny być trzy zakładki: `liftup-sticks3.ino`, `imu_fusion.h`, `rep_detector.h`.
+   U góry powinny być cztery zakładki: `liftup-sticks3.ino`, `imu_fusion.h`, `jump_detector.h`, `rep_detector.h`.
    Nie zmieniaj nazwy folderu `liftup-sticks3`, bo Arduino wymaga, żeby nazywał się tak samo jak plik `.ino`.
 
 ## 5. Ustawienia płytki
@@ -65,6 +65,8 @@ Przyciski zasilania: 1 klik = włącz / restart, 2 szybkie kliknięcia = wyłąc
 
 ## 7. Wgranie
 
+Na Twoim Macu wgrywanie działa tylko z trybu wgrywania, więc **za każdym razem najpierw zrób punkt 6**, a po wgraniu kliknij raz przycisk zasilania.
+
 1. Kliknij strzałkę **Upload** (→) u góry.
 2. Pierwsza kompilacja trwa kilka minut. Postęp widać na dole (`Writing at ... (xx %)`).
 3. Sukces = na końcu napis `Hard resetting via RTS pin...` (albo podobny z `Leaving...`).
@@ -79,7 +81,7 @@ Najczęstsze błędy:
 
 1. Na ekranie pojawi się **menu: LIFT / JUMP / RSI**.
    - Przycisk **B** = następna pozycja, przycisk **A** = wybierz (podpowiedź jest na dole ekranu).
-   - JUMP i RSI pokazują na razie „Wkrotce”.
+   - RSI pokazuje na razie „Wkrotce”.
    - Jeśli A i B działają odwrotnie niż opisane, napisz mi.
 2. **Połóż urządzenie nieruchomo na stole**, wybierz **LIFT**. Pojawi się „KALIBRACJA” (ok. 1 s). Jeśli się ruszało, kalibracja powtórzy się sama.
 3. Ekran LIFT:
@@ -93,12 +95,53 @@ Najczęstsze błędy:
    - **B** = powrót do menu (wyniki serii zostają).
 5. Test ruchu: weź urządzenie do ręki, unieś płynnie ok. 50 cm w górę, zatrzymaj, odłóż. Po zatrzymaniu (ok. 0,2 s spokoju) powinno pojawić się powtórzenie. Trzymaj urządzenie bez obracania, na sztandze tak właśnie będzie.
 
-### Podgląd na komputerze (opcjonalnie)
+## 9. Test trybu JUMP
+
+1. Przyczep urządzenie mocno do **kostki** albo **sznurowadeł** (np. rzep, taśma). Nie może się luźno ruszać, bo luźne urządzenie „podskakuje” samo i psuje pomiar.
+2. W menu wybierz **JUMP** (B, potem A). Tu nie ma kalibracji, a ułożenie urządzenia na nodze nie ma znaczenia.
+3. Stań spokojnie i skacz w górę jak zwykle (z zamachem rąk albo bez).
+4. Po wylądowaniu na ekranie pojawi się:
+   - duża liczba: **wysokość skoku w cm**,
+   - **SKOKI** (licznik), **lot** (czas w powietrzu w ms), **max** (najlepszy skok w serii),
+   - na dole słupki skoków (zielony = najlepszy albo blisko niego).
+5. Przyciski: **A** = nowa seria, **B** = menu.
+6. U góry pojawia się „* lot”, gdy urządzenie uważa, że jesteś w powietrzu.
+
+Jak to liczy: mierzy czas lotu (od oderwania stóp do lądowania) i z tego liczy wysokość. Tak samo robią maty do skoków. Żeby wynik był dokładny:
+- **ląduj na palcach i z prostymi nogami**, tak jak się odbijasz. Jeśli podkurczysz nogi przed lądowaniem, lot się wydłuży i wynik będzie za wysoki (na macie tak samo),
+- nie skacz w przód, tylko w górę.
+
+Sprawdzenie dokładności (gdy będziesz chciał): nagraj skok telefonem w zwolnionym tempie (np. aplikacja **My Jump**) i porównaj wynik. Napisz mi kilka par liczb, a dostroję progi.
+
+Jeśli skok się nie liczy albo liczy się przy chodzeniu, wpisz w Serial Monitorze `DEBUG` (w trybie JUMP) i wklej mi kilka linii z momentu skoku.
+
+## 10. Wyniki na telefonie (Bluetooth)
+
+Aplikacja działa w **Chrome na Androidzie** (na iPhonie Bluetooth w przeglądarce nie działa).
+
+**Raz: włączenie strony z aplikacją (GitHub Pages)**
+1. Na komputerze wejdź na <https://github.com/Bd15pw/LiftUp/settings/pages> (musisz być zalogowany).
+2. W **Build and deployment → Source** wybierz **Deploy from a branch**.
+3. W **Branch** wybierz `claude/project-thread-dnrx2b` (po połączeniu zmian do `main` przestawisz na `main`), folder **/ (root)**, kliknij **Save**.
+4. Po 1–2 minutach u góry tej strony pojawi się adres strony. Aplikacja będzie pod adresem:
+   **https://bd15pw.github.io/LiftUp/**
+
+**Za każdym razem: połączenie**
+1. Na telefonie włącz **Bluetooth** i **lokalizację** (Android wymaga lokalizacji do szukania urządzeń Bluetooth).
+2. Włącz M5StickS3 i wybierz tryb (LIFT albo JUMP).
+3. Otwórz w **Chrome** adres **https://bd15pw.github.io/LiftUp/**.
+   Wskazówka: w menu Chrome (⋮) wybierz **Dodaj do ekranu głównego**, wtedy aplikacja będzie miała własną ikonę.
+4. Kliknij **Połącz**, wybierz z listy **Bartek-LiftUp** i **Sparuj / Połącz**.
+5. Status zmieni się na „Połączono”, a na ekranie urządzenia pojawi się `BT ok`.
+6. Aplikacja sama przełącza się na **LIFT** albo **JUMP** zależnie od tego, co jest na ekranie urządzenia. Każde powtórzenie albo skok pojawia się na telefonie od razu, ze słupkiem i wartością.
+7. **Nowa seria** zeruje licznik na telefonie i w urządzeniu. **Zapisz serię** zapisuje ją w historii (historia jest w telefonie, w tej przeglądarce).
+
+Jeśli **Bartek-LiftUp** nie pojawia się na liście: sprawdź lokalizację, wyłącz i włącz Bluetooth w telefonie, zrestartuj urządzenie (1 klik zasilania). Telefon może być połączony tylko z jednym urządzeniem naraz.
+
+## 11. Podgląd na komputerze (opcjonalnie)
 
 1. **Tools → Serial Monitor**, ustaw **115200 baud** i **New Line**.
-2. Wejdź w tryb LIFT, w polu u góry Serial Monitora wpisz `DEBUG` i Enter. Zobaczysz 10 linii na sekundę z prędkością i częstotliwością (powinno być ok. **200 Hz**).
+2. Wejdź w tryb LIFT albo JUMP, w polu u góry Serial Monitora wpisz `DEBUG` i Enter. Zobaczysz 10 linii na sekundę z prędkością i częstotliwością (powinno być ok. **200 Hz**).
 3. `INFO` pokazuje średnią częstotliwość, przerwy i baterię. `STOP` wyłącza podgląd. `RAW` = surowe dane do nagrywania (`tools/record_raw.py`).
 
-### Telefon
-
-Urządzenie jest widoczne przez Bluetooth jako **Bartek-LiftUp**, z tym samym protokołem co XIAO, więc aplikacja `vbt-tracker.html` i **nRF Connect** działają tak samo jak wcześniej. Nie możesz mieć jednocześnie włączonego XIAO i M5StickS3 (oba mają tę samą nazwę).
+Nie włączaj jednocześnie XIAO i M5StickS3 (oba mają tę samą nazwę Bluetooth).

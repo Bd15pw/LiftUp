@@ -15,7 +15,7 @@ Etapy: (1) działający koncept na USB → (2) BLE → (3) aplikacja webowa jako
 
 ## 2. Sprzęt
 
-> **Od 2026-12-14 główne urządzenie: M5StickS3** (ESP32-S3, IMU BMI270, ekran 135×240, przyciski KEY1=A (G11), KEY2=B (G12), bateria 250 mAh, PMIC M5PM1). Firmware: `firmware/liftup-sticks3/`, instrukcja: `docs/INSTALACJA-STICKS3.md`. Menu na ekranie: LIFT (działa) / JUMP / RSI (na razie „Wkrotce”; docelowo wysokość skoku i RSI). Ten sam protokół BLE co XIAO. Opis XIAO poniżej zostaje jako historia.
+> **Od 2026-12-14 główne urządzenie: M5StickS3** (ESP32-S3, IMU BMI270, ekran 135×240, przyciski KEY1=A (G11), KEY2=B (G12), bateria 250 mAh, PMIC M5PM1). Firmware: `firmware/liftup-sticks3/`, instrukcja: `docs/INSTALACJA-STICKS3.md`. Menu na ekranie: LIFT (działa) / JUMP (wysokość skoku z czasu lotu, urządzenie na kostce/sznurowadłach, `jump_detector.h`, BLE `JUMP:n,H:cm,T:ms`) / RSI (na razie „Wkrotce”). Wgrywanie na Macu Bartka działa tylko z trybu download (przytrzymać zasilanie ~2 s do migania zielonej diody), potem 1 klik zasilania. Aplikacja na telefon: `app/vbt-tracker.html` (zakładki LIFT/JUMP, przełączane komunikatem `MODE:` z urządzenia), hosting GitHub Pages `https://bd15pw.github.io/LiftUp/` (Pages włącza użytkownik w Settings → Pages; proxy sesji nie pozwala na API Pages). Ten sam protokół BLE co XIAO. Opis XIAO poniżej zostaje jako historia.
 
 - **Seeed XIAO nRF52840 Sense** (wbudowany IMU LSM6DS3TR-C: akcelerometr + żyroskop, adres I2C 0x6A). Nic dodatkowego nie trzeba dokupować do pomiaru.
 - Komputer: **MacBook Air 2013** (porty USB-A) → potrzebny kabel **USB-A ↔ USB-C przesyłający dane** (kabel tylko do ładowania nie zadziała).
@@ -95,6 +95,7 @@ Testy w ręku: dryf pojawiał się, gdy płytka była nawet lekko obracana (zmie
 | `firmware/liftup-sticks3/liftup-sticks3.ino` | Firmware M5StickS3 (3.0-sticks3): menu LIFT/JUMP/RSI, licznik powtórzeń z kroku 2 (kopie `imu_fusion.h`, `rep_detector.h`), ekran, BLE (biblioteka BLE z pakietu ESP32), BMI270 ustawiony na 200 Hz. |
 | `firmware/liftup-firmware/imu_fusion.h` | Filtr Mahony + detektor bezruchu, czysty C++ (kompiluje się też na PC). |
 | `tools/test/test_fusion.cpp` | Testy fuzji na PC: `g++ -I firmware/liftup-firmware tools/test/test_fusion.cpp -o /tmp/t && /tmp/t`. |
+| `tools/test/test_jump.cpp` | Test wykrywania skoków na symulacji: `g++ -I firmware/liftup-sticks3 tools/test/test_jump.cpp -o /tmp/tj && /tmp/tj`. |
 | `tools/record_raw.py` | Nagrywanie trybu RAW z USB do CSV (pyserial). |
 | `docs/INSTALACJA.md` | Instalacja Arduino IDE od zera na macOS i testy na biurku. |
 | `app/vbt-tracker.html` | Aplikacja webowa (Web Bluetooth + Chart.js + IndexedDB). Pojedynczy plik. |

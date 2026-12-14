@@ -1,0 +1,888 @@
+// LIFT UP - firmware dla M5StickS3 (wersja 3.1-sticks3)
+//
+// Co robi ta wersja:
+//  - menu na ekranie: LIFT / JUMP / RSI (RSI na razie "wkrotce"),
+//  - tryb LIFT: pomiar predkosci ciezaru (ten sam algorytm co na XIAO,
+//    pliki imu_fusion.h i rep_detector.h): srednia i szczytowa predkosc
+//    fazy w gore, zakres ruchu, licznik powtorzen, spadek predkosci w serii,
+//  - tryb JUMP: wysokosc skoku z czasu lotu (jump_detector.h), urzadzenie
+//    na kostce albo sznurowadlach,
+//  - wynik na ekranie + przez Bluetooth do aplikacji (ten sam protokol co
+//    na XIAO, wiec aplikacja vbt-tracker.html dziala bez zmian),
+//  - przez USB: podglad (DEBUG) i surowe dane CSV (RAW) do nagrywania.
+//
+// Przyciski (A = KEY1, B = KEY2):
+//   MENU:  B = nastepna pozycja, A = wybierz
+//   LIFT:  A = nowa seria (licznik od zera)
+//          A przytrzymaj 1 s = kalibracja (urzadzenie musi lezec nieruchomo)
+//          B = powrot do menu
+//   JUMP:  A = nowa seria, B = powrot do menu
+//   Przycisk zasilania (bok): 1x = wlacz / restart, 2x szybko = wylacz.
+//
+// Komendy (Serial Monitor 115200, "New Line", albo BLE 19B10002):
+//   DEBUG, RAW, STOP, RESET, CAL, INFO - jak w wersji dla XIAO,
+//   MODE - urzadzenie odsyla MODE:LIFT / MODE:JUMP / MODE:MENU.
+//
+// Bluetooth 19B10001 (tekst): REP:3,V:0.45,T:620 (LIFT),
+//   JUMP:2,H:34.5,T:530 (JUMP: wysokosc cm, czas lotu ms), MODE:..., READY itd.
+
+#include <M5Unified.h>
+#include <BLEDevice.h>
+#include <BLEServer.h>
+#include <BLE2902.h>
+#include "imu_fusion.h"
+#include "rep_detector.h"
+#include "jump_detector.h"
+
+const char *FW_VERSION = "3.2-sticks3";
+const uint8_t ALGO_VERSION = 2;
+
+// ---------------------------------------------------------------------------
+// Bluetooth (te same UUID i format co na XIAO)
+// ---------------------------------------------------------------------------
+#define SERVICE_UUID "19B10000-E8F2-537E-4F6C-D104768A1214"
+#define DATA_UUID    "19B10001-E8F2-537E-4F6C-D104768A1214"
+#define CONTROL_UUID "19B10002-E8F2-537E-4F6C-D104768A1214"
+#define REP_UUID     "19B10003-E8F2-537E-4F6C-D104768A1214"
+
+BLEServer *bleServer = nullptr;
+BLECharacteristic *dataChar = nullptr;
+BLECharacteristic *controlChar = nullptr;
+BLECharacteristic *repChar = nullptr;
+volatile bool bleConnected = false;
+volatile bool bleRestartAdv = false;
+// komenda z telefonu: zapisywana w watku Bluetooth, wykonywana w loop()
+char bleCmd[21];
+volatile bool bleCmdReady = false;
+
+class ServerCb : public BLEServerCallbacks {
+  void onConnect(BLEServer *) override { bleConnected = true; }
+  void onDisconnect(BLEServer *) override {
+    bleConnected = false;
+    bleRestartAdv = true;   // po rozlaczeniu znow widoczny dla telefonu
+  }
+};
+
+class ControlCb : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic *c) override {
+    auto v = c->getValue();
+    size_t n = v.length();
+    if (n > 20) n = 20;
+    for (size_t i = 0; i < n; i++) bleCmd[i] = toupper(v.c_str()[i]);
+    bleCmd[n] = 0;
+    bleCmdReady = true;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Pomiar
+// ---------------------------------------------------------------------------
+liftup::Mahony fusion;
+liftup::RestDetector rest;
+liftup::RepDetector reps;
+float gyroBiasX = 0, gyroBiasY = 0, gyroBiasZ = 0;  // st/s
+bool isStill = false;
+bool calibrated = false;
+
+uint32_t lastSampleUs = 0;
+uint32_t startUs = 0;
+uint32_t rateStartUs = 0;
+unsigned long rateSamples = 0;
+unsigned long longGaps = 0;
+
+// Seria (do ekranu)
+const int MAX_BARS = 12;
+float setVel[MAX_BARS];      // srednie predkosci ostatnich powtorzen
+int setVelCount = 0;         // ile jest w tablicy
+float bestVel = 0;           // najlepsza srednia predkosc w serii
+liftup::Rep lastRep = {0, 0, 0, 0, 0, 0};
+bool hasRep = false;
+
+// Skoki (tryb JUMP)
+liftup::JumpDetector jumps;
+float setJump[MAX_BARS];     // wysokosci ostatnich skokow [cm]
+int setJumpCount = 0;
+float bestJump = 0;          // najlepszy skok w serii [cm]
+bool hasJump = false;
+float lastAccNorm = 1.0f;
+uint16_t shownRejects = 0;       // ile odrzucen juz pokazano
+unsigned long rejectShownMs = 0; // kiedy pokazano ostatnie odrzucenie
+
+// Wyjscie na USB
+enum OutputMode { MODE_DEBUG, MODE_RAW, MODE_QUIET };
+OutputMode mode = MODE_QUIET;   // domyslnie cisza (USB nie musi byc podlaczone)
+unsigned long lastDebugMs = 0;
+unsigned long samplesSinceDebug = 0;
+float peakLiveV = 0;
+float lastAVert = 0;
+char serialCmd[24];
+int serialCmdLen = 0;
+
+// ---------------------------------------------------------------------------
+// Ekran
+// ---------------------------------------------------------------------------
+enum Screen { SCR_MENU, SCR_LIFT, SCR_JUMP, SCR_SOON };
+Screen screen = SCR_MENU;
+const char *MENU_ITEMS[] = {"LIFT", "JUMP", "RSI"};
+const int MENU_COUNT = 3;
+int menuIndex = 0;
+int soonIndex = 1;
+
+M5Canvas canvas(&M5.Display);
+bool screenDirty = true;
+unsigned long lastDrawMs = 0;
+// Ekran wysylamy paskami po 15 linii, jeden pasek na obrot petli.
+// Wyslanie calego ekranu naraz zajmuje kilkanascie ms i gubiloby probki.
+const int BAND_H = 15;
+int bandY = -1;              // -1 = nic do wyslania
+int batteryPct = -1;
+unsigned long lastBatteryMs = 0;
+
+const uint16_t COL_BG = 0x0000;
+const uint16_t COL_TEXT = 0xFFFF;
+const uint16_t COL_DIM = 0x7BEF;
+const uint16_t COL_BLUE = 0x2D7F;    // >= 0.8 m/s
+const uint16_t COL_AMBER = 0xFD20;   // >= 0.4 m/s
+const uint16_t COL_RED = 0xF8A2;     // < 0.4 m/s
+const uint16_t COL_GREEN = 0x07E0;
+
+uint16_t zoneColor(float v) {
+  if (v >= 0.8f) return COL_BLUE;
+  if (v >= 0.4f) return COL_AMBER;
+  return COL_RED;
+}
+
+// ---------------------------------------------------------------------------
+
+void sendText(const char *msg) {
+  if (dataChar) {
+    dataChar->setValue((uint8_t *)msg, strlen(msg));
+    if (bleConnected) dataChar->notify();
+  }
+}
+
+void sendStatus(const char *msg) {
+  sendText(msg);
+  if (Serial && mode != MODE_RAW) {
+    Serial.print("# ");
+    Serial.println(msg);
+  }
+}
+
+void setupBle() {
+  BLEDevice::init("Bartek-LiftUp");
+  bleServer = BLEDevice::createServer();
+  bleServer->setCallbacks(new ServerCb());
+  BLEService *svc = bleServer->createService(SERVICE_UUID);
+
+  dataChar = svc->createCharacteristic(
+      DATA_UUID, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
+  dataChar->addDescriptor(new BLE2902());
+
+  controlChar = svc->createCharacteristic(
+      CONTROL_UUID, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
+  controlChar->setCallbacks(new ControlCb());
+
+  repChar = svc->createCharacteristic(
+      REP_UUID, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
+  repChar->addDescriptor(new BLE2902());
+
+  svc->start();
+  sendText("BOOT");
+
+  BLEAdvertising *adv = BLEDevice::getAdvertising();
+  adv->addServiceUUID(SERVICE_UUID);
+  adv->setScanResponse(true);   // nazwa trafia do drugiej paczki (brak miejsca)
+  BLEDevice::startAdvertising();
+}
+
+// Czujnik BMI270: M5Unified zostawia akcelerometr na 100 Hz, zyroskop na
+// 200 Hz. Ustawiamy akcelerometr tez na 200 Hz (rejestr ACC_CONF = 0x40:
+// ODR 200 Hz, usrednianie 4 probek, tryb wydajny). Zakres zostaje +-8 g,
+// bo pod taki zakres M5Unified przelicza odczyt.
+void setupImuRate() {
+  const uint8_t BMI270_ADDR = 0x68;
+  M5.In_I2C.writeRegister8(BMI270_ADDR, 0x40, 0xA9, 400000);
+  M5.In_I2C.writeRegister8(BMI270_ADDR, 0x42, 0xA9, 400000);  // zyro 200 Hz (bez zmian)
+  delay(20);
+}
+
+// Odczyt nowej probki. Zwraca false, gdy czujnik nie ma jeszcze nowej.
+bool readImu(float &ax, float &ay, float &az, float &gx, float &gy, float &gz, uint32_t &us) {
+  auto mask = M5.Imu.update();
+  if (!(mask & m5::IMU_Class::sensor_mask_accel)) return false;
+  auto d = M5.Imu.getImuData();
+  ax = d.accel.x; ay = d.accel.y; az = d.accel.z;   // g
+  gx = d.gyro.x;  gy = d.gyro.y;  gz = d.gyro.z;    // st/s
+  us = d.usec;
+  return true;
+}
+
+void setup() {
+  auto cfg = M5.config();
+  cfg.serial_baudrate = 115200;
+  M5.begin(cfg);
+  M5.Display.setRotation(1);       // poziomo, 240 x 135
+  M5.Display.setBrightness(90);
+  canvas.setColorDepth(16);
+  canvas.createSprite(M5.Display.width(), M5.Display.height());
+
+  if (!M5.Imu.isEnabled()) {
+    M5.Display.fillScreen(COL_RED);
+    M5.Display.setTextColor(COL_TEXT);
+    M5.Display.drawString("Blad: brak czujnika IMU", 10, 60, &fonts::Font2);
+    Serial.println("Blad: nie widze czujnika IMU!");
+    while (true) delay(1000);
+  }
+  setupImuRate();
+  setupBle();
+  M5.BtnA.setHoldThresh(1000);   // "przytrzymaj A" = 1 s
+
+  reps.quietWindow = 30;  // ok. 150 ms przy 200 Hz
+
+  Serial.print("LIFT UP firmware ");
+  Serial.println(FW_VERSION);
+  Serial.println("BLE uruchomione. Urzadzenie widoczne jako 'Bartek-LiftUp'.");
+  screenDirty = true;
+}
+
+// ---------------------------------------------------------------------------
+// Kalibracja: ok. 1 s w bezruchu. Bias zyroskopu, dlugosc grawitacji,
+// poczatkowy pion. Jesli urzadzenie sie rusza - probuje dalej.
+// ---------------------------------------------------------------------------
+void drawCalibrating(const char *line2) {
+  M5.Display.fillScreen(COL_BG);
+  M5.Display.setTextDatum(middle_center);
+  M5.Display.setTextColor(COL_AMBER, COL_BG);
+  M5.Display.drawString("KALIBRACJA", 120, 45, &fonts::Font4);
+  M5.Display.setTextColor(COL_TEXT, COL_BG);
+  M5.Display.drawString(line2, 120, 85, &fonts::Font2);
+  M5.Display.setTextDatum(top_left);
+}
+
+void calibrate() {
+  sendStatus("CALIBRATING");
+  drawCalibrating("Poloz urzadzenie nieruchomo");
+  Serial.println("Kalibracja: poloz urzadzenie nieruchomo...");
+
+  const int N = 200;
+  while (true) {
+    double sax = 0, say = 0, saz = 0, sgx = 0, sgy = 0, sgz = 0;
+    float gMax = 0;
+    int i = 0;
+    unsigned long t0 = millis();
+    while (i < N && millis() - t0 < 3000) {
+      float ax, ay, az, gx, gy, gz;
+      uint32_t us;
+      if (!readImu(ax, ay, az, gx, gy, gz, us)) { delay(1); continue; }
+      sax += ax; say += ay; saz += az;
+      sgx += gx; sgy += gy; sgz += gz;
+      float gn = sqrtf(gx * gx + gy * gy + gz * gz);
+      if (gn > gMax) gMax = gn;
+      i++;
+    }
+    if (i < N || gMax > 15.0f) {
+      drawCalibrating("Ruszalo sie - jeszcze raz...");
+      Serial.println("Urzadzenie sie ruszalo, ponawiam kalibracje...");
+      delay(300);
+      continue;
+    }
+    gyroBiasX = sgx / N; gyroBiasY = sgy / N; gyroBiasZ = sgz / N;
+    float ax = sax / N, ay = say / N, az = saz / N;
+    float gRef = sqrtf(ax * ax + ay * ay + az * az);
+    rest.gRef = gRef;
+    reps.gRef = gRef;
+
+    fusion = liftup::Mahony();
+    if (az < 0) { fusion.q0 = 0; fusion.q1 = 1; }
+    fusion.kp = 20.0f;
+    for (int k = 0; k < 400; k++) fusion.update(ax, ay, az, 0, 0, 0, 0.005f, true);
+    fusion.kp = 2.0f;
+    rest.calmCount = 0;
+    reps.abortSegment();
+
+    Serial.print("Kalibracja OK. Grawitacja: ");
+    Serial.print(gRef, 4);
+    Serial.print(" g, bias zyro [dps]: ");
+    Serial.print(gyroBiasX, 2); Serial.print(", ");
+    Serial.print(gyroBiasY, 2); Serial.print(", ");
+    Serial.println(gyroBiasZ, 2);
+    lastSampleUs = micros();
+    rateStartUs = lastSampleUs;
+    rateSamples = 0;
+    calibrated = true;
+    sendStatus("READY");
+    screenDirty = true;
+    return;
+  }
+}
+
+// Aplikacja na telefonie przelacza widok wg tego komunikatu.
+void sendMode() {
+  sendText(screen == SCR_LIFT ? "MODE:LIFT" : screen == SCR_JUMP ? "MODE:JUMP" : "MODE:MENU");
+}
+
+void newSet() {
+  reps.resetSet();
+  setVelCount = 0;
+  bestVel = 0;
+  hasRep = false;
+  jumps.resetSet();
+  setJumpCount = 0;
+  bestJump = 0;
+  hasJump = false;
+  sendStatus("RESET_OK");
+  screenDirty = true;
+}
+
+// ---------------------------------------------------------------------------
+// Petla glowna
+// ---------------------------------------------------------------------------
+void loop() {
+  M5.update();
+  handleButtons();
+  readSerialCommand();
+  if (bleCmdReady) {
+    char cmd[21];
+    memcpy(cmd, bleCmd, sizeof(cmd));
+    bleCmdReady = false;
+    handleCommand(cmd);
+  }
+  if (bleRestartAdv) {
+    bleRestartAdv = false;
+    BLEDevice::startAdvertising();
+    screenDirty = true;
+  }
+
+  if (screen == SCR_LIFT && calibrated) readSensor();
+  if (screen == SCR_JUMP) readSensorJump();
+  debugOutput();
+  updateScreen();
+}
+
+void handleButtons() {
+  Screen before = screen;
+  handleButtonsScreen();
+  if (screen != before) sendMode();
+}
+
+void handleButtonsScreen() {
+  switch (screen) {
+    case SCR_MENU:
+      if (M5.BtnB.wasClicked()) {
+        menuIndex = (menuIndex + 1) % MENU_COUNT;
+        screenDirty = true;
+      }
+      if (M5.BtnA.wasClicked()) {
+        if (menuIndex == 0) {
+          screen = SCR_LIFT;
+          if (!calibrated) calibrate();
+          lastSampleUs = micros();
+          reps.abortSegment();
+        } else if (menuIndex == 1) {
+          screen = SCR_JUMP;
+          lastSampleUs = micros();
+          sendStatus("JUMP_READY");
+        } else {
+          screen = SCR_SOON;
+          soonIndex = menuIndex;
+        }
+        screenDirty = true;
+      }
+      break;
+
+    case SCR_LIFT:
+      if (M5.BtnA.wasHold()) {
+        calibrate();
+      } else if (M5.BtnA.wasClicked()) {
+        newSet();
+      }
+      if (M5.BtnB.wasClicked()) {
+        screen = SCR_MENU;
+        screenDirty = true;
+      }
+      break;
+
+    case SCR_JUMP:
+      if (M5.BtnA.wasClicked()) newSet();
+      if (M5.BtnB.wasClicked()) {
+        screen = SCR_MENU;
+        screenDirty = true;
+      }
+      break;
+
+    case SCR_SOON:
+      if (M5.BtnA.wasClicked() || M5.BtnB.wasClicked()) {
+        screen = SCR_MENU;
+        screenDirty = true;
+      }
+      break;
+  }
+}
+
+// Nowa probka z czujnika (200 Hz). Rzeczywisty czas miedzy probkami (dt)
+// idzie do obliczen, wiec nierowne odstepy nie psuja predkosci.
+void readSensor() {
+  float ax, ay, az, gx, gy, gz;
+  uint32_t us;
+  if (!readImu(ax, ay, az, gx, gy, gz, us)) return;
+  float dt = (uint32_t)(us - lastSampleUs) * 1e-6f;
+  lastSampleUs = us;
+  if (dt <= 0) return;
+  if (dt > 0.05f) {
+    // Petla stala za dlugo. Biezacego ruchu nie da sie dokladnie policzyc -
+    // zaczynamy od nastepnej ciszy.
+    longGaps++;
+    reps.abortSegment();
+    dt = 0.05f;
+  }
+  processSample(ax, ay, az, gx, gy, gz, dt);
+}
+
+void processSample(float ax, float ay, float az, float gx, float gy, float gz, float dt) {
+  gx -= gyroBiasX;
+  gy -= gyroBiasY;
+  gz -= gyroBiasZ;
+
+  isStill = rest.update(ax, ay, az, gx, gy, gz);
+
+  float an = sqrtf(ax * ax + ay * ay + az * az);
+  bool accelOk = fabsf(an - rest.gRef) < 0.15f;
+  fusion.kp = isStill ? 5.0f : 0.5f;
+  fusion.update(ax, ay, az,
+                gx * liftup::DEG2RAD, gy * liftup::DEG2RAD, gz * liftup::DEG2RAD,
+                dt, accelOk);
+  float aVert = fusion.verticalAccel(ax, ay, az, rest.gRef);  // g
+
+  if (isStill) {
+    // W bezruchu powoli douczamy bias zyroskopu i grawitacje.
+    gyroBiasX += 0.01f * gx;
+    gyroBiasY += 0.01f * gy;
+    gyroBiasZ += 0.01f * gz;
+    rest.gRef += 0.002f * (an - rest.gRef);
+    reps.gRef = rest.gRef;
+  }
+
+  float gn = sqrtf(gx * gx + gy * gy + gz * gz);
+  bool wasInSegment = reps.inSegment;
+  uint16_t endedBefore = reps.segEnded;
+  int n = reps.update(aVert, an, gn, dt);
+  for (int i = 0; i < n; i++) onRep(reps.reps[i]);
+  if (wasInSegment != reps.inSegment) screenDirty = true;   // napis "RUCH"
+
+  if (Serial && mode == MODE_DEBUG && reps.segEnded != endedBefore) {
+    char line[96];
+    snprintf(line, sizeof(line), "# koniec ruchu | powtorzen: %d | korekta dryfu: %+.2f m/s%s\n",
+             n, reps.lastDrift, fabsf(reps.lastDrift) > reps.bigDriftMs ? " (duza)" : "");
+    Serial.print(line);
+  }
+
+  if (fabsf(reps.liveV) > fabsf(peakLiveV)) peakLiveV = reps.liveV;
+  lastAVert = aVert;
+  rateSamples++;
+  samplesSinceDebug++;
+
+  if (Serial && mode == MODE_RAW) {
+    // t_ms,ax,ay,az,gx,gy,gz,a_pion,v,bezruch,cisza
+    char line[128];
+    snprintf(line, sizeof(line),
+             "%lu,%.4f,%.4f,%.4f,%.2f,%.2f,%.2f,%.4f,%.3f,%d,%d\n",
+             (unsigned long)((lastSampleUs - startUs) / 1000UL), ax, ay, az, gx, gy, gz,
+             aVert, reps.liveV, isStill ? 1 : 0, reps.quiet ? 1 : 0);
+    Serial.print(line);
+  }
+}
+
+// Tryb JUMP: tylko dlugosc wektora przyspieszenia, bez kalibracji
+// (wynik nie zalezy od tego, jak urzadzenie jest obrocone na nodze).
+void readSensorJump() {
+  float ax, ay, az, gx, gy, gz;
+  uint32_t us;
+  if (!readImu(ax, ay, az, gx, gy, gz, us)) return;
+  float dt = (uint32_t)(us - lastSampleUs) * 1e-6f;
+  lastSampleUs = us;
+  if (dt <= 0) return;
+  if (dt > 0.05f) { longGaps++; dt = 0.05f; }
+  float an = sqrtf(ax * ax + ay * ay + az * az);
+  lastAccNorm = an;
+  int stateBefore = jumps.state;
+  if (jumps.update(an, dt)) onJump(jumps.last);
+  if (jumps.rejectCount != shownRejects) onJumpRejected();
+  if ((stateBefore == 0) != (jumps.state == 0)) screenDirty = true;   // napis "lot"
+  rateSamples++;
+  samplesSinceDebug++;
+
+  if (Serial && mode == MODE_RAW) {
+    // t_ms,ax,ay,az,gx,gy,gz,a_norm,stan_skoku
+    char line[128];
+    snprintf(line, sizeof(line), "%lu,%.4f,%.4f,%.4f,%.2f,%.2f,%.2f,%.4f,%d\n",
+             (unsigned long)((lastSampleUs - startUs) / 1000UL), ax, ay, az, gx, gy, gz,
+             an, jumps.state);
+    Serial.print(line);
+  }
+}
+
+const char *rejectText(int r) {
+  switch (r) {
+    case liftup::JumpDetector::REJ_SHORT: return "za krotki";
+    case liftup::JumpDetector::REJ_LONG: return "za dlugi";
+    case liftup::JumpDetector::REJ_NOT_FREEFALL: return "malo lotu";
+    default: return "";
+  }
+}
+
+// Skok odrzucony: powod na ekranie (5 s) i na USB - do strojenia progow.
+void onJumpRejected() {
+  shownRejects = jumps.rejectCount;
+  rejectShownMs = millis();
+  screenDirty = true;
+  if (Serial && mode != MODE_RAW) {
+    char line[128];
+    snprintf(line, sizeof(line), "# ODRZUCONY SKOK: %s | lot %.0f ms | niewazkosc %.0f%%\n",
+             rejectText(jumps.lastReject), jumps.rejectFlightS * 1000, jumps.rejectLowPct);
+    Serial.print(line);
+  }
+}
+
+// Nowy skok: ekran + Bluetooth + USB.
+void onJump(const liftup::Jump &j) {
+  float cm = j.heightM * 100.0f;
+  hasJump = true;
+  if (cm > bestJump) bestJump = cm;
+  if (setJumpCount == MAX_BARS) {
+    memmove(setJump, setJump + 1, sizeof(float) * (MAX_BARS - 1));
+    setJumpCount--;
+  }
+  setJump[setJumpCount++] = cm;
+  screenDirty = true;
+
+  char txt[40];
+  snprintf(txt, sizeof(txt), "JUMP:%u,H:%.1f,T:%u", j.number, cm,
+           (unsigned)(j.flightS * 1000 + 0.5f));
+  sendText(txt);
+
+  if (Serial && mode != MODE_RAW) {
+    char line[128];
+    snprintf(line, sizeof(line), "# SKOK %u | wysokosc %.1f cm | lot %.0f ms | kontakt %.0f ms\n",
+             j.number, cm, j.flightS * 1000, j.contactS * 1000);
+    Serial.print(line);
+  }
+}
+
+static uint16_t clampU16(float x) {
+  if (x < 0) return 0;
+  if (x > 65535) return 65535;
+  return (uint16_t)(x + 0.5f);
+}
+
+// Nowe powtorzenie: ekran + Bluetooth + USB.
+// Paczka binarna (little-endian), 12 bajtow:
+//   0-1 numer, 2-3 srednia [mm/s], 4-5 szczyt [mm/s], 6-7 zakres [mm],
+//   8-9 czas fazy w gore [ms], 10 wersja algorytmu, 11 flagi
+void onRep(const liftup::Rep &r) {
+  lastRep = r;
+  hasRep = true;
+  if (r.meanVel > bestVel) bestVel = r.meanVel;
+  if (setVelCount == MAX_BARS) {
+    memmove(setVel, setVel + 1, sizeof(float) * (MAX_BARS - 1));
+    setVelCount--;
+  }
+  setVel[setVelCount++] = r.meanVel;
+  screenDirty = true;
+
+  uint16_t f[5] = {r.number, clampU16(r.meanVel * 1000), clampU16(r.peakVel * 1000),
+                   clampU16(r.rom * 1000), clampU16(r.duration * 1000)};
+  uint8_t pkt[12];
+  for (int i = 0; i < 5; i++) { pkt[2 * i] = f[i] & 0xFF; pkt[2 * i + 1] = f[i] >> 8; }
+  pkt[10] = ALGO_VERSION;
+  pkt[11] = r.flags;
+  repChar->setValue(pkt, 12);
+  if (bleConnected) repChar->notify();
+
+  char txt[40];
+  snprintf(txt, sizeof(txt), "REP:%u,V:%.2f,T:%u", r.number, r.meanVel, f[4]);
+  sendText(txt);
+
+  if (Serial && mode != MODE_RAW) {
+    char line[128];
+    snprintf(line, sizeof(line),
+             "# POWT %u | srednia %.2f m/s | szczyt %.2f m/s | zakres %.0f cm | czas %.2f s%s\n",
+             r.number, r.meanVel, r.peakVel, r.rom * 100, r.duration,
+             (r.flags & liftup::REP_FLAG_BIG_DRIFT) ? " | duzy dryf" : "");
+    Serial.print(line);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Rysowanie
+// ---------------------------------------------------------------------------
+void drawTopBar(const char *title) {
+  canvas.setTextDatum(top_left);
+  canvas.setTextColor(COL_DIM);
+  canvas.drawString(title, 4, 2, &fonts::Font2);
+  // Bluetooth
+  canvas.setTextDatum(top_right);
+  canvas.setTextColor(bleConnected ? COL_BLUE : COL_DIM);
+  canvas.drawString(bleConnected ? "BT ok" : "BT --", 190, 2, &fonts::Font2);
+  // Bateria
+  char b[8];
+  if (batteryPct >= 0) snprintf(b, sizeof(b), "%d%%", batteryPct);
+  else snprintf(b, sizeof(b), "--%%");
+  canvas.setTextColor(batteryPct >= 0 && batteryPct < 20 ? COL_RED : COL_DIM);
+  canvas.drawString(b, 236, 2, &fonts::Font2);
+  canvas.drawFastHLine(0, 19, canvas.width(), 0x2945);
+}
+
+void drawMenu() {
+  drawTopBar("LIFT UP");
+  for (int i = 0; i < MENU_COUNT; i++) {
+    int y = 26 + i * 30;
+    bool sel = (i == menuIndex);
+    if (sel) canvas.fillRoundRect(20, y, 200, 27, 6, COL_BLUE);
+    else canvas.drawRoundRect(20, y, 200, 27, 6, 0x4208);
+    canvas.setTextDatum(middle_center);
+    canvas.setTextColor(sel ? COL_BG : COL_TEXT);
+    canvas.drawString(MENU_ITEMS[i], 120, y + 14, &fonts::Font4);
+  }
+  canvas.setTextDatum(bottom_center);
+  canvas.setTextColor(COL_DIM);
+  canvas.drawString("B: dalej    A: wybierz", 120, 134, &fonts::Font2);
+}
+
+void drawSoon() {
+  drawTopBar(MENU_ITEMS[soonIndex]);
+  canvas.setTextDatum(middle_center);
+  canvas.setTextColor(COL_TEXT);
+  canvas.drawString(MENU_ITEMS[soonIndex], 120, 55, &fonts::Font4);
+  canvas.setTextColor(COL_AMBER);
+  canvas.drawString("Wkrotce", 120, 85, &fonts::Font4);
+  canvas.setTextDatum(bottom_center);
+  canvas.setTextColor(COL_DIM);
+  canvas.drawString("A lub B: powrot do menu", 120, 134, &fonts::Font2);
+}
+
+void drawLift() {
+  drawTopBar(reps.inSegment ? "LIFT  * ruch" : "LIFT");
+
+  // Lewa strona: srednia predkosc ostatniego powtorzenia (duze cyfry)
+  char buf[24];
+  canvas.setTextDatum(top_left);
+  if (hasRep) {
+    snprintf(buf, sizeof(buf), "%.2f", lastRep.meanVel);
+    canvas.setTextColor(zoneColor(lastRep.meanVel));
+  } else {
+    snprintf(buf, sizeof(buf), "-.--");
+    canvas.setTextColor(COL_DIM);
+  }
+  canvas.drawString(buf, 4, 24, &fonts::Font7);       // cyfry 7-segmentowe, 48 px
+  canvas.setTextColor(COL_DIM);
+  canvas.drawString("m/s srednia", 6, 76, &fonts::Font2);
+
+  // Prawa strona: powtorzenia, szczyt, zakres, spadek
+  int x = 150;
+  canvas.drawString("POWT", x, 22, &fonts::Font2);
+  canvas.setTextColor(COL_TEXT);
+  snprintf(buf, sizeof(buf), "%u", reps.repTotal);
+  canvas.drawString(buf, x + 40, 20, &fonts::Font4);
+
+  canvas.setTextColor(COL_DIM);
+  if (hasRep) {
+    snprintf(buf, sizeof(buf), "max %.2f", lastRep.peakVel);
+    canvas.drawString(buf, x, 46, &fonts::Font2);
+    snprintf(buf, sizeof(buf), "ROM %.0f cm", lastRep.rom * 100);
+    canvas.drawString(buf, x, 62, &fonts::Font2);
+    // spadek predkosci wzgledem najlepszego powtorzenia w serii
+    float loss = bestVel > 0 ? (1.0f - lastRep.meanVel / bestVel) * 100.0f : 0;
+    snprintf(buf, sizeof(buf), "spadek %.0f%%", loss);
+    canvas.setTextColor(loss >= 20 ? COL_RED : COL_DIM);
+    canvas.drawString(buf, x, 78, &fonts::Font2);
+  } else {
+    canvas.drawString("A: nowa seria", x, 46, &fonts::Font2);
+    canvas.drawString("A 1s: kalibr.", x, 62, &fonts::Font2);
+    canvas.drawString("B: menu", x, 78, &fonts::Font2);
+  }
+
+  // Dol: slupki powtorzen (wyzszy = szybciej, skala do 1.4 m/s)
+  const int top = 97, bottom = 134;
+  canvas.drawFastHLine(0, bottom, canvas.width(), 0x2945);
+  int w = canvas.width() / MAX_BARS;
+  for (int i = 0; i < setVelCount; i++) {
+    float v = setVel[i];
+    int h = (int)((v / 1.4f) * (bottom - top));
+    if (h > bottom - top) h = bottom - top;
+    if (h < 2) h = 2;
+    canvas.fillRect(i * w + 2, bottom - h, w - 4, h, zoneColor(v));
+  }
+}
+
+void drawJump() {
+  drawTopBar(jumps.state != 0 ? "JUMP  * lot" : "JUMP");
+  const liftup::Jump &j = jumps.last;
+  char buf[24];
+  canvas.setTextDatum(top_left);
+  if (hasJump) {
+    snprintf(buf, sizeof(buf), "%.1f", j.heightM * 100);
+    canvas.setTextColor(COL_GREEN);
+  } else {
+    snprintf(buf, sizeof(buf), "--.-");
+    canvas.setTextColor(COL_DIM);
+  }
+  canvas.drawString(buf, 4, 24, &fonts::Font7);
+  canvas.setTextColor(COL_DIM);
+  canvas.drawString("cm wysokosc", 6, 76, &fonts::Font2);
+
+  int x = 150;
+  canvas.drawString("SKOKI", x, 22, &fonts::Font2);
+  canvas.setTextColor(COL_TEXT);
+  snprintf(buf, sizeof(buf), "%u", jumps.jumpTotal);
+  canvas.drawString(buf, x + 46, 20, &fonts::Font4);
+  canvas.setTextColor(COL_DIM);
+  bool showReject = shownRejects > 0 && millis() - rejectShownMs < 5000;
+  if (showReject) {
+    // ostatni odrzucony skok: powod, czas lotu, ile procent lotu bylo "niewazkie"
+    canvas.setTextColor(COL_RED);
+    snprintf(buf, sizeof(buf), "X %s", rejectText(jumps.lastReject));
+    canvas.drawString(buf, x, 46, &fonts::Font2);
+    snprintf(buf, sizeof(buf), "%.0fms %.0f%%", jumps.rejectFlightS * 1000, jumps.rejectLowPct);
+    canvas.drawString(buf, x, 62, &fonts::Font2);
+    canvas.setTextColor(COL_DIM);
+  } else if (hasJump) {
+    snprintf(buf, sizeof(buf), "lot %.0f ms", j.flightS * 1000);
+    canvas.drawString(buf, x, 46, &fonts::Font2);
+    snprintf(buf, sizeof(buf), "max %.1f cm", bestJump);
+    canvas.drawString(buf, x, 62, &fonts::Font2);
+  } else {
+    canvas.drawString("Skacz!", x, 46, &fonts::Font2);
+    canvas.drawString("A: nowa seria", x, 62, &fonts::Font2);
+    canvas.drawString("B: menu", x, 78, &fonts::Font2);
+  }
+
+  // slupki skokow (skala: najlepszy skok albo min. 60 cm)
+  const int top = 97, bottom = 134;
+  float scale = bestJump > 60 ? bestJump : 60;
+  canvas.drawFastHLine(0, bottom, canvas.width(), 0x2945);
+  int w = canvas.width() / MAX_BARS;
+  for (int i = 0; i < setJumpCount; i++) {
+    int h = (int)(setJump[i] / scale * (bottom - top));
+    if (h < 2) h = 2;
+    canvas.fillRect(i * w + 2, bottom - h, w - 4, h,
+                    setJump[i] >= bestJump * 0.95f ? COL_GREEN : COL_BLUE);
+  }
+}
+
+void updateScreen() {
+  unsigned long ms = millis();
+
+  // bateria co 10 s, nie w trakcie ruchu (odczyt idzie przez I2C)
+  if (!reps.inSegment && jumps.state == 0 && (lastBatteryMs == 0 || ms - lastBatteryMs > 10000)) {
+    lastBatteryMs = ms;
+    int p = M5.Power.getBatteryLevel();
+    if (p != batteryPct) { batteryPct = p; screenDirty = true; }
+  }
+  static bool rejectVisible = false;
+  bool rv = shownRejects > 0 && ms - rejectShownMs < 5000;
+  if (rv != rejectVisible) { rejectVisible = rv; screenDirty = true; }
+  static bool lastBle = false;
+  if (lastBle != bleConnected) { lastBle = bleConnected; screenDirty = true; }
+
+  // nowa klatka: rysujemy w pamieci, max 5x na sekunde
+  if (bandY < 0 && screenDirty && ms - lastDrawMs >= 200) {
+    screenDirty = false;
+    lastDrawMs = ms;
+    canvas.fillScreen(COL_BG);
+    if (screen == SCR_MENU) drawMenu();
+    else if (screen == SCR_LIFT) drawLift();
+    else if (screen == SCR_JUMP) drawJump();
+    else drawSoon();
+    bandY = 0;
+  }
+  // wysylanie na wyswietlacz po jednym pasku
+  if (bandY >= 0) {
+    int h = BAND_H;
+    if (bandY + h > canvas.height()) h = canvas.height() - bandY;
+    M5.Display.setClipRect(0, bandY, canvas.width(), h);
+    canvas.pushSprite(0, 0);
+    M5.Display.clearClipRect();
+    bandY += h;
+    if (bandY >= canvas.height()) bandY = -1;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// USB: podglad i komendy
+// ---------------------------------------------------------------------------
+void debugOutput() {
+  if (!Serial || mode != MODE_DEBUG) return;
+  if (screen != SCR_LIFT && screen != SCR_JUMP) return;
+  unsigned long ms = millis();
+  if (ms - lastDebugMs < 100) return;
+  float hz = samplesSinceDebug * 1000.0f / (ms - lastDebugMs);
+  lastDebugMs = ms;
+  samplesSinceDebug = 0;
+
+  char line[140];
+  if (screen == SCR_JUMP) {
+    snprintf(line, sizeof(line), "|a|: %.2f g | %s | skoki: %u | %3.0f Hz\n", lastAccNorm,
+             jumps.state == 0 ? "ziemia" : (jumps.state == 1 ? "lot   " : "ladow."),
+             jumps.jumpTotal, hz);
+    Serial.print(line);
+    return;
+  }
+  snprintf(line, sizeof(line),
+           "przechyl: %5.1f st | a_pion: %+.3f g | v: %+.2f m/s | max v: %+.2f | %s | %3.0f Hz\n",
+           fusion.tiltDeg(), lastAVert, reps.liveV, peakLiveV,
+           reps.inSegment ? "ruch " : (reps.quiet ? "cisza" : "czeka"), hz);
+  Serial.print(line);
+  peakLiveV = 0;
+}
+
+void readSerialCommand() {
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\n' || c == '\r') {
+      if (serialCmdLen > 0) {
+        serialCmd[serialCmdLen] = 0;
+        handleCommand(serialCmd);
+        serialCmdLen = 0;
+      }
+    } else if (serialCmdLen < (int)sizeof(serialCmd) - 1) {
+      serialCmd[serialCmdLen++] = toupper(c);
+    }
+  }
+}
+
+void handleCommand(const char *cmd) {
+  if (strcmp(cmd, "RAW") == 0) {
+    mode = MODE_RAW;
+    Serial.println("# RAW start");
+    startUs = micros();
+    if (screen == SCR_JUMP)
+      Serial.println("t_ms,ax_g,ay_g,az_g,gx_dps,gy_dps,gz_dps,a_norm_g,stan_skoku");
+    else
+      Serial.println("t_ms,ax_g,ay_g,az_g,gx_dps,gy_dps,gz_dps,a_pion_g,v_ms,bezruch,cisza");
+  } else if (strcmp(cmd, "DEBUG") == 0) {
+    mode = MODE_DEBUG;
+    Serial.println("# DEBUG (podglad dziala w trybie LIFT i JUMP)");
+  } else if (strcmp(cmd, "STOP") == 0) {
+    mode = MODE_QUIET;
+    Serial.println("# STOP");
+  } else if (strcmp(cmd, "RESET") == 0) {
+    newSet();
+  } else if (strcmp(cmd, "MODE") == 0) {
+    sendMode();
+  } else if (strcmp(cmd, "CAL") == 0) {
+    calibrate();
+  } else if (strcmp(cmd, "INFO") == 0) {
+    Serial.print("# firmware "); Serial.println(FW_VERSION);
+    float el = (micros() - rateStartUs) * 1e-6f;
+    Serial.print("# srednia czestotliwosc [Hz]: "); Serial.println(el > 0 ? rateSamples / el : 0, 1);
+    rateStartUs = micros();
+    rateSamples = 0;
+    Serial.print("# przerwy > 50 ms: "); Serial.println((float)longGaps, 0);
+    Serial.print("# blad pionu (bias) [g]: "); Serial.println(reps.aBias, 4);
+    Serial.print("# bateria [%]: "); Serial.println(batteryPct);
+  } else {
+    Serial.print("# Nieznana komenda: ");
+    Serial.println(cmd);
+  }
+}

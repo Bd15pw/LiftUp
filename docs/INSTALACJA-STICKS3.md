@@ -1,0 +1,154 @@
+# M5StickS3: instalacja i wgranie kodu LIFT UP
+
+Instrukcja dla MacBooka. Rób punkty po kolei. Jeśli coś pójdzie inaczej niż opisano, zatrzymaj się i wklej mi dokładny komunikat błędu (najlepiej cały tekst z dolnego okna Arduino IDE).
+
+## 0. Czego potrzebujesz
+
+- **M5StickS3** (naładowany albo podłączony do USB).
+- Kabel **USB-A ↔ USB-C, który przesyła dane** (ten sam, który działał z XIAO). Kabel tylko do ładowania nie zadziała.
+- Program **Arduino IDE 2** (ten sam co dla XIAO). Jeśli już go masz, przejdź do punktu 2.
+
+Na Macu **nie trzeba** instalować żadnych sterowników USB ani poprawiać `python` (to było potrzebne tylko dla XIAO).
+
+## 1. Arduino IDE
+
+1. Wejdź na <https://www.arduino.cc/en/software> i pobierz **Arduino IDE 2** dla **macOS Intel**.
+2. Otwórz plik `.dmg` i przeciągnij Arduino IDE do folderu **Aplikacje**.
+3. Uruchom Arduino IDE.
+
+## 2. Pakiet płytek M5Stack
+
+1. **Arduino IDE → Settings** (albo Preferences).
+2. W polu **Additional boards manager URLs** kliknij ikonkę okienka po prawej i w **nowej linii** dopisz:
+   ```
+   https://static-cdn.m5stack.com/resource/arduino/package_m5stack_index.json
+   ```
+   Adres Seeed (dla XIAO) może zostać w linii wyżej. Kliknij OK i jeszcze raz OK.
+3. Po lewej kliknij ikonę **Boards Manager** (druga od góry, wygląda jak płytka).
+4. Wyszukaj `M5Stack` i zainstaluj pakiet **M5Stack** (autor: M5Stack), wersja **3.2.5 lub nowsza**.
+   Pobieranie trwa kilka minut (to kilkaset MB).
+
+## 3. Biblioteki
+
+Po lewej kliknij ikonę **Library Manager** (trzecia od góry, wygląda jak książki):
+
+1. Wyszukaj `M5Unified` i zainstaluj **M5Unified** (autor: M5Stack), wersja **0.2.12 lub nowsza**.
+2. Pojawi się pytanie o dodatkowe biblioteki (m.in. **M5GFX**). Kliknij **INSTALL ALL**.
+
+Bluetooth jest już wbudowany w pakiet M5Stack. **Nie** instaluj `ArduinoBLE` do tego projektu (jest tylko dla XIAO).
+
+## 4. Pobranie kodu
+
+1. Pobierz ZIP z kodem (link podaję w wiadomości; po zatwierdzeniu zmian będzie to gałąź `main` → zielony przycisk **Code → Download ZIP**).
+2. Rozpakuj go (dwuklik).
+3. Otwórz folder `firmware/liftup-sticks3` i **kliknij dwa razy** plik `liftup-sticks3.ino`. Otworzy się w Arduino IDE.
+   U góry powinny być cztery zakładki: `liftup-sticks3.ino`, `imu_fusion.h`, `jump_detector.h`, `rep_detector.h`.
+   Nie zmieniaj nazwy folderu `liftup-sticks3`, bo Arduino wymaga, żeby nazywał się tak samo jak plik `.ino`.
+
+## 5. Ustawienia płytki
+
+1. Podłącz M5StickS3 kablem do Maca.
+2. **Tools → Board → M5Stack → M5StickS3**.
+3. **Tools → USB CDC On Boot → Enabled** (jeśli taka opcja jest na liście). Bez tego Serial Monitor nic nie pokaże.
+4. **Tools → Port** i wybierz port w stylu `/dev/cu.usbmodemXXXX`.
+   - Jeśli widzisz tylko `/dev/cu.Bluetooth-Incoming-Port`, przejdź do punktu 6 (tryb wgrywania).
+
+## 6. Tryb wgrywania (gdy portu nie ma albo wgrywanie się nie udaje)
+
+Przy pierwszym wgraniu zwykle trzeba to zrobić:
+
+1. Urządzenie podłączone kablem.
+2. **Przytrzymaj boczny przycisk zasilania ok. 2 sekundy**, aż **zielona dioda zacznie migać**. Wtedy puść.
+3. W **Tools → Port** wybierz port `/dev/cu.usbmodemXXXX` (może mieć inny numer niż wcześniej).
+
+Przyciski zasilania: 1 klik = włącz / restart, 2 szybkie kliknięcia = wyłącz.
+
+## 7. Wgranie
+
+Na Twoim Macu wgrywanie działa tylko z trybu wgrywania, więc **za każdym razem najpierw zrób punkt 6**, a po wgraniu kliknij raz przycisk zasilania.
+
+1. Kliknij strzałkę **Upload** (→) u góry.
+2. Pierwsza kompilacja trwa kilka minut. Postęp widać na dole (`Writing at ... (xx %)`).
+3. Sukces = na końcu napis `Hard resetting via RTS pin...` (albo podobny z `Leaving...`).
+4. Jeśli ekran pozostaje czarny po wgraniu w trybie z punktu 6, **kliknij raz** przycisk zasilania (restart).
+
+Najczęstsze błędy:
+- `Failed to connect to ESP32-S3` / `No serial data received` → zrób punkt 6 i spróbuj jeszcze raz.
+- `M5Unified.h: No such file or directory` → nie zainstalowana biblioteka (punkt 3).
+- `Sketch too big` → **Tools → Partition Scheme** i wybierz opcję z większym miejscem na aplikację (np. `8M with spiffs` albo `Huge APP`).
+
+## 8. Test na biurku
+
+1. Na ekranie pojawi się **menu: LIFT / JUMP / RSI**.
+   - Przycisk **B** = następna pozycja, przycisk **A** = wybierz (podpowiedź jest na dole ekranu).
+   - RSI pokazuje na razie „Wkrotce”.
+   - Jeśli A i B działają odwrotnie niż opisane, napisz mi.
+2. **Połóż urządzenie nieruchomo na stole**, wybierz **LIFT**. Pojawi się „KALIBRACJA” (ok. 1 s). Jeśli się ruszało, kalibracja powtórzy się sama.
+3. Ekran LIFT:
+   - duża liczba po lewej = **średnia prędkość fazy w górę** ostatniego powtórzenia (m/s), kolor: niebieski ≥ 0,8, pomarańczowy ≥ 0,4, czerwony poniżej,
+   - po prawej: liczba powtórzeń (**POWT**), prędkość szczytowa (**max**), zakres ruchu (**ROM**), **spadek** prędkości względem najlepszego powtórzenia w serii (czerwony od 20 %),
+   - na dole słupki powtórzeń w serii (wyższy = szybciej),
+   - u góry: `BT ok` gdy telefon połączony, procent baterii.
+4. Przyciski w LIFT:
+   - **A** (klik) = nowa seria (licznik od zera),
+   - **A przytrzymaj 1 s** = ponowna kalibracja (urządzenie musi leżeć nieruchomo),
+   - **B** = powrót do menu (wyniki serii zostają).
+5. Test ruchu: weź urządzenie do ręki, unieś płynnie ok. 50 cm w górę, zatrzymaj, odłóż. Po zatrzymaniu (ok. 0,2 s spokoju) powinno pojawić się powtórzenie. Trzymaj urządzenie bez obracania, na sztandze tak właśnie będzie.
+
+## 9. Test trybu JUMP
+
+1. Przyczep urządzenie mocno do **kostki** albo **sznurowadeł** (np. rzep, taśma). Nie może się luźno ruszać, bo luźne urządzenie „podskakuje” samo i psuje pomiar.
+2. W menu wybierz **JUMP** (B, potem A). Tu nie ma kalibracji, a ułożenie urządzenia na nodze nie ma znaczenia.
+3. Stań spokojnie i skacz w górę jak zwykle (z zamachem rąk albo bez).
+4. Po wylądowaniu na ekranie pojawi się:
+   - duża liczba: **wysokość skoku w cm**,
+   - **SKOKI** (licznik), **lot** (czas w powietrzu w ms), **max** (najlepszy skok w serii),
+   - na dole słupki skoków (zielony = najlepszy albo blisko niego).
+5. Przyciski: **A** = nowa seria, **B** = menu.
+6. U góry pojawia się „* lot”, gdy urządzenie uważa, że jesteś w powietrzu.
+
+Jak to liczy: mierzy czas lotu (od oderwania stóp do lądowania) i z tego liczy wysokość. Tak samo robią maty do skoków. Żeby wynik był dokładny:
+- **ląduj na palcach i z prostymi nogami**, tak jak się odbijasz. Jeśli podkurczysz nogi przed lądowaniem, lot się wydłuży i wynik będzie za wysoki (na macie tak samo),
+- nie skacz w przód, tylko w górę.
+
+Sprawdzenie dokładności (gdy będziesz chciał): nagraj skok telefonem w zwolnionym tempie (np. aplikacja **My Jump**) i porównaj wynik. Napisz mi kilka par liczb, a dostroję progi.
+
+Jeśli skok zostanie odrzucony, po prawej stronie ekranu przez 5 s widać na czerwono **X** i powód:
+- `za krotki`: lot poniżej 0,15 s,
+- `za dlugi`: lot powyżej 1 s,
+- `malo lotu`: w trakcie „lotu” urządzenie mało było w nieważkości (np. luźno przyczepione).
+
+Pod spodem jest czas lotu w ms i procent nieważkości. Przepisz mi te liczby, jeśli skoki są odrzucane.
+
+Jeśli skok się nie liczy albo liczy się przy chodzeniu, wpisz w Serial Monitorze `DEBUG` (w trybie JUMP) i wklej mi kilka linii z momentu skoku.
+
+## 10. Wyniki na telefonie (Bluetooth)
+
+Aplikacja działa w **Chrome na Androidzie** (na iPhonie Bluetooth w przeglądarce nie działa).
+
+**Raz: włączenie strony z aplikacją (GitHub Pages)**
+1. Na komputerze wejdź na <https://github.com/Bd15pw/LiftUp/settings/pages> (musisz być zalogowany).
+2. W **Build and deployment → Source** wybierz **Deploy from a branch**.
+3. W **Branch** wybierz `claude/project-thread-dnrx2b` (po połączeniu zmian do `main` przestawisz na `main`), folder **/ (root)**, kliknij **Save**.
+4. Po 1–2 minutach u góry tej strony pojawi się adres strony. Aplikacja będzie pod adresem:
+   **https://bd15pw.github.io/LiftUp/**
+
+**Za każdym razem: połączenie**
+1. Na telefonie włącz **Bluetooth** i **lokalizację** (Android wymaga lokalizacji do szukania urządzeń Bluetooth).
+2. Włącz M5StickS3 i wybierz tryb (LIFT albo JUMP).
+3. Otwórz w **Chrome** adres **https://bd15pw.github.io/LiftUp/**.
+   Wskazówka: w menu Chrome (⋮) wybierz **Dodaj do ekranu głównego**, wtedy aplikacja będzie miała własną ikonę.
+4. Kliknij **Połącz**, wybierz z listy **Bartek-LiftUp** i **Sparuj / Połącz**.
+5. Status zmieni się na „Połączono”, a na ekranie urządzenia pojawi się `BT ok`.
+6. Aplikacja sama przełącza się na **LIFT** albo **JUMP** zależnie od tego, co jest na ekranie urządzenia. Każde powtórzenie albo skok pojawia się na telefonie od razu, ze słupkiem i wartością.
+7. **Nowa seria** zeruje licznik na telefonie i w urządzeniu. **Zapisz serię** zapisuje ją w historii (historia jest w telefonie, w tej przeglądarce).
+
+Jeśli **Bartek-LiftUp** nie pojawia się na liście: sprawdź lokalizację, wyłącz i włącz Bluetooth w telefonie, zrestartuj urządzenie (1 klik zasilania). Telefon może być połączony tylko z jednym urządzeniem naraz.
+
+## 11. Podgląd na komputerze (opcjonalnie)
+
+1. **Tools → Serial Monitor**, ustaw **115200 baud** i **New Line**.
+2. Wejdź w tryb LIFT albo JUMP, w polu u góry Serial Monitora wpisz `DEBUG` i Enter. Zobaczysz 10 linii na sekundę z prędkością i częstotliwością (powinno być ok. **200 Hz**).
+3. `INFO` pokazuje średnią częstotliwość, przerwy i baterię. `STOP` wyłącza podgląd. `RAW` = surowe dane do nagrywania (`tools/record_raw.py`).
+
+Nie włączaj jednocześnie XIAO i M5StickS3 (oba mają tę samą nazwę Bluetooth).

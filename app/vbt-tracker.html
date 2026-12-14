@@ -3,435 +3,375 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>Bartek-LiftUp — VBT Tracker</title>
+<meta name="theme-color" content="#14171A">
+<title>LIFT UP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root{
-    --bg: #14171A;
-    --surface: #1C2024;
-    --surface-2: #22262B;
-    --line: #2E3338;
-    --text: #ECEAE4;
-    --text-dim: #8B9096;
-    --zone-fast: #2F6FED;
-    --zone-mid: #FFB020;
-    --zone-slow: #E8462F;
-    --radius: 14px;
+    --bg:#14171A; --surface:#1C2024; --surface-2:#22262B; --line:#2E3338;
+    --text:#ECEAE4; --text-dim:#8B9096;
+    --zone-fast:#2F6FED; --zone-mid:#FFB020; --zone-slow:#E8462F; --jump:#2FBF71;
+    --radius:14px;
   }
   *{box-sizing:border-box;}
   html,body{margin:0;padding:0;}
-  body{
-    background:var(--bg);
-    color:var(--text);
-    font-family:'Inter',sans-serif;
-    min-height:100vh;
-    padding:20px 16px 60px;
-    -webkit-tap-highlight-color: transparent;
-  }
+  body{background:var(--bg);color:var(--text);font-family:'Inter',sans-serif;min-height:100vh;
+       padding:18px 14px 60px;-webkit-tap-highlight-color:transparent;}
   .wrap{max-width:520px;margin:0 auto;}
-
-  header{
-    display:flex;justify-content:space-between;align-items:center;
-    margin-bottom:22px;
-  }
+  header{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;}
   .brand{display:flex;flex-direction:column;line-height:1.1;}
-  .brand .eyebrow{
-    font-family:'IBM Plex Mono',monospace;
-    font-size:11px;letter-spacing:.14em;color:var(--text-dim);
-    text-transform:uppercase;
-  }
-  .brand .name{font-family:'Oswald',sans-serif;font-size:22px;font-weight:600;}
-
-  button{
-    font-family:'Inter',sans-serif;
-    border:none;border-radius:10px;cursor:pointer;
-    font-weight:600;letter-spacing:.01em;
-  }
-  #connectBtn{
-    background:var(--zone-fast);color:#fff;
-    padding:11px 18px;font-size:14px;
-    transition:opacity .15s ease;
-  }
-  #connectBtn:active{opacity:.8;}
+  .eyebrow{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.14em;color:var(--text-dim);text-transform:uppercase;}
+  .name{font-family:'Oswald',sans-serif;font-size:22px;font-weight:600;}
+  button{font-family:'Inter',sans-serif;border:none;border-radius:10px;cursor:pointer;font-weight:600;}
+  #connectBtn{background:var(--zone-fast);color:#fff;padding:11px 18px;font-size:14px;}
   #connectBtn.connected{background:var(--surface-2);color:var(--text);border:1px solid var(--line);}
-
-  .status-row{
-    display:flex;align-items:center;gap:8px;
-    font-family:'IBM Plex Mono',monospace;font-size:12.5px;color:var(--text-dim);
-    margin-bottom:18px;
-  }
+  .status-row{display:flex;align-items:center;gap:8px;font-family:'IBM Plex Mono',monospace;font-size:12.5px;color:var(--text-dim);margin-bottom:14px;}
   .dot{width:8px;height:8px;border-radius:50%;background:var(--zone-slow);flex-shrink:0;}
-  .dot.online{background:var(--zone-fast);box-shadow:0 0 0 3px rgba(47,111,237,.2);}
+  .dot.online{background:var(--jump);box-shadow:0 0 0 3px rgba(47,191,113,.2);}
 
-  .hero{
-    background:var(--surface);
-    border:1px solid var(--line);
-    border-radius:var(--radius);
-    padding:26px 20px 20px;
-    margin-bottom:16px;
-  }
-  .hero-top{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:4px;}
-  .rep-label{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.14em;color:var(--text-dim);text-transform:uppercase;}
-  .rep-count{
-    font-family:'Oswald',sans-serif;font-weight:700;
-    font-size:76px;line-height:1;letter-spacing:-.01em;
-  }
-  .metrics{display:flex;gap:24px;margin-top:14px;}
-  .metric{flex:1;}
-  .metric .k{font-family:'IBM Plex Mono',monospace;font-size:10.5px;color:var(--text-dim);letter-spacing:.1em;text-transform:uppercase;}
-  .metric .v{font-family:'IBM Plex Mono',monospace;font-size:22px;font-weight:600;margin-top:2px;}
-  .metric .v.fast{color:var(--zone-fast);}
-  .metric .v.mid{color:var(--zone-mid);}
-  .metric .v.slow{color:var(--zone-slow);}
+  .tabs{display:flex;gap:8px;margin-bottom:14px;}
+  .tab{flex:1;background:var(--surface-2);color:var(--text-dim);border:1px solid var(--line);padding:10px;font-family:'Oswald',sans-serif;font-size:16px;letter-spacing:.06em;}
+  .tab.active{background:var(--text);color:var(--bg);}
 
-  .panel{
-    background:var(--surface);border:1px solid var(--line);
-    border-radius:var(--radius);padding:18px 16px;margin-bottom:16px;
-  }
-  .panel h2{
-    font-family:'Oswald',sans-serif;font-weight:500;font-size:14px;
-    letter-spacing:.04em;text-transform:uppercase;color:var(--text-dim);
-    margin:0 0 4px;
-  }
-  .panel .hint{font-size:11.5px;color:var(--text-dim);margin-bottom:12px;}
-  .chart-box{height:190px;position:relative;}
+  .hero{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:20px 18px 18px;margin-bottom:14px;}
+  .row{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;}
+  .label{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.12em;color:var(--text-dim);text-transform:uppercase;}
+  .big{font-family:'Oswald',sans-serif;font-weight:700;font-size:72px;line-height:1;}
+  .big small{font-size:22px;font-weight:500;color:var(--text-dim);margin-left:4px;}
+  .count{font-family:'Oswald',sans-serif;font-weight:600;font-size:40px;line-height:1;text-align:right;}
+  .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px;}
+  .metric .k{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--text-dim);letter-spacing:.08em;text-transform:uppercase;}
+  .metric .v{font-family:'IBM Plex Mono',monospace;font-size:19px;font-weight:600;margin-top:2px;}
+  .fast{color:var(--zone-fast);} .mid{color:var(--zone-mid);} .slow{color:var(--zone-slow);} .green{color:var(--jump);}
 
-  .controls{display:flex;gap:10px;margin-bottom:16px;}
-  select{
-    flex:1;background:var(--surface-2);color:var(--text);
-    border:1px solid var(--line);border-radius:10px;
-    padding:11px 12px;font-family:'Inter',sans-serif;font-size:14px;
-  }
-  #resetBtn{
-    background:var(--surface-2);color:var(--text);border:1px solid var(--line);
-    padding:11px 18px;font-size:14px;
-  }
-  #resetBtn:active{background:var(--zone-slow);border-color:var(--zone-slow);}
-  #saveSetBtn{
-    width:100%;background:var(--zone-fast);color:#fff;
-    padding:13px;font-size:14.5px;margin-bottom:20px;
-  }
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px 14px;margin-bottom:14px;}
+  .panel h2{font-family:'Oswald',sans-serif;font-weight:500;font-size:14px;letter-spacing:.04em;text-transform:uppercase;color:var(--text-dim);margin:0 0 10px;}
+  .bars{display:flex;align-items:flex-end;gap:5px;height:170px;padding-top:20px;}
+  .bar{flex:1;max-width:38px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;}
+  .bar .val{font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;margin-bottom:3px;white-space:nowrap;}
+  .bar .fill{width:100%;border-radius:4px 4px 0 0;min-height:3px;transition:height .2s;}
+  .bar .n{font-family:'IBM Plex Mono',monospace;font-size:9.5px;color:var(--text-dim);margin-top:3px;}
+  .empty{color:var(--text-dim);font-size:13px;text-align:center;padding:20px 0;}
+
+  .controls{display:flex;gap:10px;margin-bottom:14px;}
+  select{flex:1;background:var(--surface-2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:11px 12px;font-size:14px;}
+  #resetBtn{background:var(--surface-2);color:var(--text);border:1px solid var(--line);padding:11px 18px;font-size:14px;}
+  #saveSetBtn{width:100%;background:var(--zone-fast);color:#fff;padding:13px;font-size:14.5px;margin-bottom:18px;}
   #saveSetBtn:disabled{background:var(--surface-2);color:var(--text-dim);}
-
-  .history-item{
-    display:flex;justify-content:space-between;align-items:center;
-    padding:12px 0;border-bottom:1px solid var(--line);
-    font-size:13.5px;
-  }
+  .history-item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13.5px;}
   .history-item:last-child{border-bottom:none;}
-  .history-item .left{display:flex;flex-direction:column;gap:2px;}
   .history-item .ex{font-weight:600;}
   .history-item .date{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--text-dim);}
   .history-item .right{font-family:'IBM Plex Mono',monospace;text-align:right;color:var(--text-dim);}
   .history-item .right b{color:var(--text);}
-  .empty{color:var(--text-dim);font-size:13px;text-align:center;padding:20px 0;}
+  .hidden{display:none;}
 </style>
 </head>
 <body>
 <div class="wrap">
-
   <header>
-    <div class="brand">
-      <span class="eyebrow">VBT Tracker</span>
-      <span class="name">Bartek-LiftUp</span>
-    </div>
+    <div class="brand"><span class="eyebrow">VBT · Jump</span><span class="name">LIFT UP</span></div>
     <button id="connectBtn">Połącz</button>
   </header>
+  <div class="status-row"><span class="dot" id="statusDot"></span><span id="statusText">Rozłączono</span></div>
 
-  <div class="status-row">
-    <span class="dot" id="statusDot"></span>
-    <span id="statusText">Rozłączono</span>
+  <div class="tabs">
+    <button class="tab active" data-mode="lift">LIFT</button>
+    <button class="tab" data-mode="jump">JUMP</button>
   </div>
 
-  <div class="hero">
-    <div class="hero-top">
-      <span class="rep-label">Powtórzenia</span>
-    </div>
-    <div class="rep-count" id="repCount">0</div>
-    <div class="metrics">
-      <div class="metric">
-        <div class="k">Ostatnia prędkość</div>
-        <div class="v" id="lastVelocity">—</div>
+  <!-- LIFT -->
+  <div id="liftView">
+    <div class="hero">
+      <div class="row">
+        <div><div class="label">Średnia prędkość</div><div class="big" id="liftV">—<small>m/s</small></div></div>
+        <div><div class="label">Powt.</div><div class="count" id="liftCount">0</div></div>
       </div>
-      <div class="metric">
-        <div class="k">Czas ruchu</div>
-        <div class="v" id="lastDuration">—</div>
+      <div class="metrics">
+        <div class="metric"><div class="k">Szczyt</div><div class="v" id="liftPeak">—</div></div>
+        <div class="metric"><div class="k">Zakres</div><div class="v" id="liftRom">—</div></div>
+        <div class="metric"><div class="k">Spadek</div><div class="v" id="liftLoss">—</div></div>
       </div>
     </div>
+    <div class="panel"><h2>Prędkość na powtórzenie (m/s)</h2><div class="bars" id="liftBars"><div class="empty">Czekam na powtórzenia</div></div></div>
   </div>
 
-  <div class="panel">
-    <h2>Prędkość na powtórzenie</h2>
-    <div class="hint">Wolniejszy ruch = wyższy słupek. Kolor pokazuje narastające zmęczenie.</div>
-    <div class="chart-box"><canvas id="velChart"></canvas></div>
+  <!-- JUMP -->
+  <div id="jumpView" class="hidden">
+    <div class="hero">
+      <div class="row">
+        <div><div class="label">Wysokość skoku</div><div class="big green" id="jumpH">—<small>cm</small></div></div>
+        <div><div class="label">Skoki</div><div class="count" id="jumpCount">0</div></div>
+      </div>
+      <div class="metrics">
+        <div class="metric"><div class="k">Czas lotu</div><div class="v" id="jumpT">—</div></div>
+        <div class="metric"><div class="k">Najlepszy</div><div class="v" id="jumpBest">—</div></div>
+        <div class="metric"><div class="k">Średnia</div><div class="v" id="jumpAvg">—</div></div>
+      </div>
+    </div>
+    <div class="panel"><h2>Wysokość na skok (cm)</h2><div class="bars" id="jumpBars"><div class="empty">Czekam na skoki</div></div></div>
   </div>
 
   <div class="controls">
-    <select id="exerciseSelect">
-      <option value="Zarzut">Zarzut</option>
-      <option value="Wyciskanie">Wyciskanie na ławce</option>
-      <option value="Przysiad">Przysiad ze sztangą</option>
-    </select>
-    <button id="resetBtn">Reset serii</button>
+    <select id="exerciseSelect"></select>
+    <button id="resetBtn">Nowa seria</button>
   </div>
-
   <button id="saveSetBtn" disabled>Zapisz serię do historii</button>
 
-  <div class="panel">
-    <h2>Historia treningów</h2>
-    <div id="historyList"><div class="empty">Brak zapisanych serii</div></div>
-  </div>
-
+  <div class="panel"><h2>Historia</h2><div id="historyList"><div class="empty">Brak zapisanych serii</div></div></div>
 </div>
 
 <script>
 const SERVICE_UUID = "19b10000-e8f2-537e-4f6c-d104768a1214";
 const DATA_CHAR_UUID = "19b10001-e8f2-537e-4f6c-d104768a1214";
 const CONTROL_CHAR_UUID = "19b10002-e8f2-537e-4f6c-d104768a1214";
+const REP_CHAR_UUID = "19b10003-e8f2-537e-4f6c-d104768a1214";
 
-let device, dataChar, controlChar;
-let currentSetReps = []; // {rep, velocity, durationMs}
-let dbPromise = openDB();
+const EXERCISES = {
+  lift: ['Przysiad', 'Wyciskanie na ławce', 'Martwy ciąg', 'Zarzut', 'Inne'],
+  jump: ['Skok z zamachem (CMJ)', 'Skok bez zamachu (SJ)', 'Inne'],
+};
 
-const connectBtn = document.getElementById('connectBtn');
-const statusDot = document.getElementById('statusDot');
-const statusText = document.getElementById('statusText');
-const repCountEl = document.getElementById('repCount');
-const lastVelocityEl = document.getElementById('lastVelocity');
-const lastDurationEl = document.getElementById('lastDuration');
-const resetBtn = document.getElementById('resetBtn');
-const saveSetBtn = document.getElementById('saveSetBtn');
-const exerciseSelect = document.getElementById('exerciseSelect');
-const historyList = document.getElementById('historyList');
+let device = null, dataChar = null, controlChar = null, repChar = null;
+let mode = 'lift';
+let liftReps = [];   // {rep, mean, peak, rom, durMs}
+let jumps = [];      // {n, cm, flightMs}
+let wakeLock = null;
+const dbPromise = openDB();
+const $ = id => document.getElementById(id);
 
-// --- IndexedDB ---
+// ---------- Widok ----------
+function setMode(m){
+  if (m !== 'lift' && m !== 'jump') return;
+  mode = m;
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.mode === m));
+  $('liftView').classList.toggle('hidden', m !== 'lift');
+  $('jumpView').classList.toggle('hidden', m !== 'jump');
+  $('exerciseSelect').innerHTML = EXERCISES[m].map(e => `<option>${e}</option>`).join('');
+  updateSaveBtn();
+}
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => setMode(t.dataset.mode)));
+
+function zone(v){ return v >= 0.8 ? 'fast' : v >= 0.4 ? 'mid' : 'slow'; }
+function cssVar(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+
+function renderBars(el, items, scaleMax, colorFn, fmt){
+  if (items.length === 0){ el.innerHTML = '<div class="empty">Czekam na dane</div>'; return; }
+  const shown = items.slice(-15);
+  el.innerHTML = shown.map(it => {
+    const h = Math.max(3, Math.min(100, it.value / scaleMax * 100));
+    const c = colorFn(it);
+    return `<div class="bar"><div class="val" style="color:${c}">${fmt(it.value)}</div>`+
+           `<div class="fill" style="height:${h}%;background:${c}"></div><div class="n">#${it.n}</div></div>`;
+  }).join('');
+}
+
+function renderLift(){
+  $('liftCount').textContent = liftReps.length ? liftReps[liftReps.length-1].rep : 0;
+  if (!liftReps.length){
+    $('liftV').innerHTML = '—<small>m/s</small>'; $('liftV').className = 'big';
+    ['liftPeak','liftRom','liftLoss'].forEach(id => { $(id).textContent = '—'; $(id).className = 'v'; });
+  } else {
+    const r = liftReps[liftReps.length-1];
+    const best = Math.max(...liftReps.map(x => x.mean));
+    const loss = best > 0 ? (1 - r.mean / best) * 100 : 0;
+    $('liftV').innerHTML = r.mean.toFixed(2) + '<small>m/s</small>';
+    $('liftV').className = 'big ' + zone(r.mean);
+    $('liftPeak').textContent = r.peak != null ? r.peak.toFixed(2) : '—';
+    $('liftRom').textContent = r.rom != null ? Math.round(r.rom * 100) + ' cm' : '—';
+    $('liftLoss').textContent = Math.round(loss) + '%';
+    $('liftLoss').className = 'v ' + (loss >= 20 ? 'slow' : '');
+  }
+  renderBars($('liftBars'), liftReps.map(r => ({n: r.rep, value: r.mean})), 1.4,
+             it => cssVar('--zone-' + zone(it.value)), v => v.toFixed(2));
+  updateSaveBtn();
+}
+
+function renderJump(){
+  $('jumpCount').textContent = jumps.length ? jumps[jumps.length-1].n : 0;
+  if (!jumps.length){
+    $('jumpH').innerHTML = '—<small>cm</small>';
+    ['jumpT','jumpBest','jumpAvg'].forEach(id => $(id).textContent = '—');
+  } else {
+    const j = jumps[jumps.length-1];
+    const best = Math.max(...jumps.map(x => x.cm));
+    const avg = jumps.reduce((a, x) => a + x.cm, 0) / jumps.length;
+    $('jumpH').innerHTML = j.cm.toFixed(1) + '<small>cm</small>';
+    $('jumpT').textContent = j.flightMs + ' ms';
+    $('jumpBest').textContent = best.toFixed(1) + ' cm';
+    $('jumpAvg').textContent = avg.toFixed(1) + ' cm';
+  }
+  const best = jumps.length ? Math.max(...jumps.map(x => x.cm)) : 0;
+  renderBars($('jumpBars'), jumps.map(j => ({n: j.n, value: j.cm})), Math.max(60, best),
+             it => it.value >= best * 0.95 ? cssVar('--jump') : cssVar('--zone-fast'), v => v.toFixed(1));
+  updateSaveBtn();
+}
+
+function updateSaveBtn(){
+  $('saveSetBtn').disabled = (mode === 'lift' ? liftReps.length : jumps.length) === 0;
+}
+
+// ---------- Bluetooth ----------
+$('connectBtn').addEventListener('click', async () => {
+  if (device && device.gatt.connected){ device.gatt.disconnect(); return; }
+  try {
+    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE_UUID] }] });
+    device.addEventListener('gattserverdisconnected', onDisconnected);
+    setStatus(false, 'Łączenie...');
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE_UUID);
+    dataChar = await service.getCharacteristic(DATA_CHAR_UUID);
+    controlChar = await service.getCharacteristic(CONTROL_CHAR_UUID);
+    await dataChar.startNotifications();
+    dataChar.addEventListener('characteristicvaluechanged', e => onText(new TextDecoder().decode(e.target.value)));
+    try {
+      repChar = await service.getCharacteristic(REP_CHAR_UUID);
+      await repChar.startNotifications();
+      repChar.addEventListener('characteristicvaluechanged', e => onRepBinary(e.target.value));
+    } catch (e) { repChar = null; }   // starsze urzadzenie bez paczki binarnej
+    setStatus(true, 'Połączono: ' + device.name);
+    $('connectBtn').textContent = 'Rozłącz';
+    $('connectBtn').classList.add('connected');
+    await sendCmd('MODE');   // urzadzenie odpowie, ktory tryb ma na ekranie
+    keepScreenOn();
+  } catch (err) {
+    console.error(err);
+    setStatus(false, 'Błąd połączenia: ' + err.message);
+  }
+});
+
+function onDisconnected(){
+  setStatus(false, 'Rozłączono');
+  $('connectBtn').textContent = 'Połącz';
+  $('connectBtn').classList.remove('connected');
+}
+function setStatus(online, text){ $('statusText').textContent = text; $('statusDot').classList.toggle('online', online); }
+
+async function sendCmd(cmd){
+  if (!controlChar) return;
+  try { await controlChar.writeValue(new TextEncoder().encode(cmd)); } catch (e) { console.error(e); }
+}
+
+// Paczka 12 B: numer, srednia mm/s, szczyt mm/s, zakres mm, czas ms, wersja, flagi
+function onRepBinary(dv){
+  if (dv.byteLength < 12) return;
+  const rep = dv.getUint16(0, true);
+  const r = { rep, mean: dv.getUint16(2, true) / 1000, peak: dv.getUint16(4, true) / 1000,
+              rom: dv.getUint16(6, true) / 1000, durMs: dv.getUint16(8, true) };
+  const i = liftReps.findIndex(x => x.rep === rep);
+  if (i >= 0) liftReps[i] = r; else liftReps.push(r);
+  if (mode !== 'lift') setMode('lift');
+  renderLift();
+}
+
+function onText(msg){
+  let m;
+  if ((m = msg.match(/^MODE:(\w+)/))){
+    if (m[1] === 'LIFT') setMode('lift');
+    if (m[1] === 'JUMP') setMode('jump');
+    setStatus(true, 'Połączono: ' + (device ? device.name : '') + ' · ' + m[1]);
+    return;
+  }
+  if (msg === 'CALIBRATING'){ setStatus(true, 'Kalibracja... (połóż urządzenie)'); return; }
+  if (msg === 'READY' || msg === 'JUMP_READY' || msg === 'RESET_OK'){
+    setStatus(true, 'Gotowe: ' + (device ? device.name : ''));
+    return;
+  }
+  if ((m = msg.match(/^JUMP:(\d+),H:([\d.]+),T:(\d+)/))){
+    const n = +m[1];
+    if (!jumps.some(j => j.n === n)) jumps.push({ n, cm: +m[2], flightMs: +m[3] });
+    if (mode !== 'jump') setMode('jump');
+    renderJump();
+    return;
+  }
+  if ((m = msg.match(/^REP:(\d+),V:(-?[\d.]+),T:(\d+)/))){
+    const rep = +m[1];
+    // gdy przyszla paczka binarna, ma wiecej danych - tekst tylko jako zapas
+    if (!liftReps.some(r => r.rep === rep))
+      liftReps.push({ rep, mean: Math.abs(+m[2]), peak: null, rom: null, durMs: +m[3] });
+    if (mode !== 'lift') setMode('lift');
+    renderLift();
+  }
+}
+
+// Ekran telefonu nie gasnie w trakcie treningu
+async function keepScreenOn(){
+  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && device && device.gatt.connected) keepScreenOn();
+});
+
+// ---------- Seria ----------
+function clearSet(){
+  if (mode === 'lift'){ liftReps = []; renderLift(); } else { jumps = []; renderJump(); }
+}
+$('resetBtn').addEventListener('click', async () => { clearSet(); await sendCmd('RESET'); });
+
+$('saveSetBtn').addEventListener('click', async () => {
+  const items = mode === 'lift' ? liftReps : jumps;
+  if (!items.length) return;
+  await saveSet({ type: mode, exercise: $('exerciseSelect').value, timestamp: Date.now(),
+                  reps: mode === 'lift' ? liftReps : undefined, jumps: mode === 'jump' ? jumps : undefined });
+  clearSet();
+  await sendCmd('RESET');
+  renderHistory();
+});
+
+// ---------- Historia (IndexedDB, lokalnie w telefonie) ----------
 function openDB(){
   return new Promise((resolve, reject) => {
     const req = indexedDB.open('vbt-tracker-db', 1);
     req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains('sets')) {
-        db.createObjectStore('sets', { keyPath: 'id', autoIncrement: true });
-      }
+      if (!req.result.objectStoreNames.contains('sets'))
+        req.result.createObjectStore('sets', { keyPath: 'id', autoIncrement: true });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
-
-async function saveSetToDB(setData){
+async function saveSet(data){
   const db = await dbPromise;
   return new Promise((resolve, reject) => {
     const tx = db.transaction('sets', 'readwrite');
-    tx.objectStore('sets').add(setData);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
+    tx.objectStore('sets').add(data);
+    tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
   });
 }
-
-async function loadHistory(){
-  const db = await dbPromise;
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('sets', 'readonly');
-    const req = tx.objectStore('sets').getAll();
-    req.onsuccess = () => resolve(req.result.reverse());
-    req.onerror = () => reject(req.error);
-  });
-}
-
 async function renderHistory(){
-  const sets = await loadHistory();
-  if (sets.length === 0){
-    historyList.innerHTML = '<div class="empty">Brak zapisanych serii</div>';
-    return;
-  }
-  historyList.innerHTML = sets.map(s => {
-    const avg = (s.reps.reduce((a,r)=>a+r.velocity,0) / s.reps.length).toFixed(2);
-    const date = new Date(s.timestamp);
-    const dateStr = date.toLocaleDateString('pl-PL') + ' ' + date.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});
-    return `<div class="history-item">
-      <div class="left">
-        <span class="ex">${s.exercise}</span>
-        <span class="date">${dateStr}</span>
-      </div>
-      <div class="right"><b>${s.reps.length}</b> powt. · śr. ${avg} m/s</div>
-    </div>`;
+  const db = await dbPromise;
+  const sets = await new Promise((resolve, reject) => {
+    const req = db.transaction('sets', 'readonly').objectStore('sets').getAll();
+    req.onsuccess = () => resolve(req.result.reverse()); req.onerror = () => reject(req.error);
+  });
+  if (!sets.length){ $('historyList').innerHTML = '<div class="empty">Brak zapisanych serii</div>'; return; }
+  $('historyList').innerHTML = sets.slice(0, 50).map(s => {
+    const d = new Date(s.timestamp);
+    const date = d.toLocaleDateString('pl-PL') + ' ' + d.toLocaleTimeString('pl-PL', {hour:'2-digit', minute:'2-digit'});
+    let right;
+    if (s.type === 'jump'){
+      const best = Math.max(...s.jumps.map(j => j.cm));
+      right = `<b>${s.jumps.length}</b> skoków · max ${best.toFixed(1)} cm`;
+    } else {
+      const reps = s.reps || [];
+      const v = x => x.mean != null ? x.mean : x.velocity;   // stare zapisy mialy 'velocity'
+      const avg = reps.reduce((a, r) => a + v(r), 0) / (reps.length || 1);
+      right = `<b>${reps.length}</b> powt. · śr. ${avg.toFixed(2)} m/s`;
+    }
+    return `<div class="history-item"><div><div class="ex">${s.exercise}</div><div class="date">${date}</div></div><div class="right">${right}</div></div>`;
   }).join('');
 }
 
-// --- Wykres ---
-const ctx = document.getElementById('velChart').getContext('2d');
-const chart = new Chart(ctx, {
-  type: 'bar',
-  data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderRadius: 4, maxBarThickness: 34 }] },
-  options: {
-    responsive: true, maintainAspectRatio: false,
-    animation: { duration: 200 },
-    plugins: { legend: { display:false }, tooltip: {
-      callbacks: { label: (item) => item.raw.actualV.toFixed(2) + ' m/s' }
-    }},
-    scales: {
-      x: { grid:{display:false}, ticks:{color:'#8B9096', font:{family:'IBM Plex Mono', size:10}} },
-      y: { display:false, beginAtZero:true }
-    }
-  }
-});
-
-const REF_MAX_V = 1.4; // punkt odniesienia "szybki" ruch, m/s - do dostrojenia po testach
-
-function zoneColor(v){
-  if (v >= 0.8) return getComputedStyleColor('--zone-fast');
-  if (v >= 0.4) return getComputedStyleColor('--zone-mid');
-  return getComputedStyleColor('--zone-slow');
-}
-function getComputedStyleColor(varName){
-  return getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
-}
-function velocityClass(v){
-  if (v >= 0.8) return 'fast';
-  if (v >= 0.4) return 'mid';
-  return 'slow';
-}
-
-function addRepToChart(repNum, velocity){
-  const barValue = Math.max(0.05, REF_MAX_V - Math.abs(velocity));
-  chart.data.labels.push('#'+repNum);
-  chart.data.datasets[0].data.push({ y: barValue, actualV: Math.abs(velocity) });
-  chart.data.datasets[0].backgroundColor.push(zoneColor(Math.abs(velocity)));
-  // Chart.js bar needs plain numbers in data array with parsing off, use parsing:false trick:
-  chart.data.datasets[0].data[chart.data.datasets[0].data.length-1] = barValue;
-  chart.data.datasets[0].data.__actual = chart.data.datasets[0].data.__actual || [];
-  if (chart.data.labels.length > 20){
-    chart.data.labels.shift();
-    chart.data.datasets[0].data.shift();
-    chart.data.datasets[0].backgroundColor.shift();
-  }
-  chart.update();
-}
-
-function resetChart(){
-  chart.data.labels = [];
-  chart.data.datasets[0].data = [];
-  chart.data.datasets[0].backgroundColor = [];
-  chart.update();
-}
-
-// --- Web Bluetooth ---
-connectBtn.addEventListener('click', async () => {
-  if (device && device.gatt.connected){
-    device.gatt.disconnect();
-    return;
-  }
-  try{
-    device = await navigator.bluetooth.requestDevice({
-      filters: [{ services: [SERVICE_UUID] }]
-    });
-    device.addEventListener('gattserverdisconnected', onDisconnected);
-
-    setStatus('connecting', 'Łączenie...');
-    const server = await device.gatt.connect();
-    const service = await server.getPrimaryService(SERVICE_UUID);
-    dataChar = await service.getCharacteristic(DATA_CHAR_UUID);
-    controlChar = await service.getCharacteristic(CONTROL_CHAR_UUID);
-
-    await dataChar.startNotifications();
-    dataChar.addEventListener('characteristicvaluechanged', onDataReceived);
-
-    setStatus('online', 'Połączono — ' + device.name);
-    connectBtn.textContent = 'Rozłącz';
-    connectBtn.classList.add('connected');
-  } catch(err){
-    console.error(err);
-    setStatus('offline', 'Błąd połączenia: ' + err.message);
-  }
-});
-
-function onDisconnected(){
-  setStatus('offline', 'Rozłączono');
-  connectBtn.textContent = 'Połącz';
-  connectBtn.classList.remove('connected');
-}
-
-function setStatus(state, text){
-  statusText.textContent = text;
-  statusDot.classList.toggle('online', state === 'online');
-}
-
-function onDataReceived(event){
-  const value = new TextDecoder().decode(event.target.value);
-
-  if (value === 'READY' || value === 'RESET_OK'){
-    setStatus('online', 'Gotowe — ' + (device ? device.name : ''));
-    return;
-  }
-  if (value === 'CALIBRATING'){
-    setStatus('online', 'Kalibracja...');
-    return;
-  }
-
-  // Format: REP:3,V:0.45,T:620
-  const match = value.match(/REP:(-?\d+),V:(-?[\d.]+),T:(\d+)/);
-  if (!match) return;
-
-  const rep = parseInt(match[1]);
-  const velocity = parseFloat(match[2]);
-  const duration = parseInt(match[3]);
-
-  repCountEl.textContent = rep;
-  lastVelocityEl.textContent = Math.abs(velocity).toFixed(2) + ' m/s';
-  lastVelocityEl.className = 'v ' + velocityClass(Math.abs(velocity));
-  lastDurationEl.textContent = duration + ' ms';
-
-  currentSetReps.push({ rep, velocity: Math.abs(velocity), durationMs: duration });
-  addRepToChart(rep, velocity);
-  saveSetBtn.disabled = currentSetReps.length === 0;
-}
-
-// --- Reset serii ---
-resetBtn.addEventListener('click', async () => {
-  currentSetReps = [];
-  repCountEl.textContent = '0';
-  lastVelocityEl.textContent = '—';
-  lastVelocityEl.className = 'v';
-  lastDurationEl.textContent = '—';
-  resetChart();
-  saveSetBtn.disabled = true;
-
-  if (controlChar){
-    try{
-      const encoder = new TextEncoder();
-      await controlChar.writeValue(encoder.encode('RESET'));
-    } catch(err){ console.error(err); }
-  }
-});
-
-// --- Zapis serii do historii ---
-saveSetBtn.addEventListener('click', async () => {
-  if (currentSetReps.length === 0) return;
-  await saveSetToDB({
-    exercise: exerciseSelect.value,
-    timestamp: Date.now(),
-    reps: currentSetReps
-  });
-  await renderHistory();
-
-  currentSetReps = [];
-  repCountEl.textContent = '0';
-  lastVelocityEl.textContent = '—';
-  lastVelocityEl.className = 'v';
-  lastDurationEl.textContent = '—';
-  resetChart();
-  saveSetBtn.disabled = true;
-});
-
-// --- Init ---
-if (!navigator.bluetooth){
-  setStatus('offline', 'Web Bluetooth niedostępny w tej przeglądarce');
-  connectBtn.disabled = true;
-}
+// ---------- Start ----------
+setMode('lift');
+renderLift();
+renderJump();
 renderHistory();
+if (!navigator.bluetooth){
+  setStatus(false, 'Ta przeglądarka nie obsługuje Bluetooth. Użyj Chrome na Androidzie.');
+  $('connectBtn').disabled = true;
+}
 </script>
 </body>
 </html>

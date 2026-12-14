@@ -1,10 +1,12 @@
-// LIFT UP - firmware dla M5StickS3 (wersja 3.0-sticks3)
+// LIFT UP - firmware dla M5StickS3 (wersja 3.1-sticks3)
 //
 // Co robi ta wersja:
-//  - menu na ekranie: LIFT / JUMP / RSI (JUMP i RSI na razie "wkrotce"),
+//  - menu na ekranie: LIFT / JUMP / RSI (RSI na razie "wkrotce"),
 //  - tryb LIFT: pomiar predkosci ciezaru (ten sam algorytm co na XIAO,
 //    pliki imu_fusion.h i rep_detector.h): srednia i szczytowa predkosc
 //    fazy w gore, zakres ruchu, licznik powtorzen, spadek predkosci w serii,
+//  - tryb JUMP: wysokosc skoku z czasu lotu (jump_detector.h), urzadzenie
+//    na kostce albo sznurowadlach,
 //  - wynik na ekranie + przez Bluetooth do aplikacji (ten sam protokol co
 //    na XIAO, wiec aplikacja vbt-tracker.html dziala bez zmian),
 //  - przez USB: podglad (DEBUG) i surowe dane CSV (RAW) do nagrywania.
@@ -14,10 +16,15 @@
 //   LIFT:  A = nowa seria (licznik od zera)
 //          A przytrzymaj 1 s = kalibracja (urzadzenie musi lezec nieruchomo)
 //          B = powrot do menu
+//   JUMP:  A = nowa seria, B = powrot do menu
 //   Przycisk zasilania (bok): 1x = wlacz / restart, 2x szybko = wylacz.
 //
 // Komendy (Serial Monitor 115200, "New Line", albo BLE 19B10002):
-//   DEBUG, RAW, STOP, RESET, CAL, INFO - jak w wersji dla XIAO.
+//   DEBUG, RAW, STOP, RESET, CAL, INFO - jak w wersji dla XIAO,
+//   MODE - urzadzenie odsyla MODE:LIFT / MODE:JUMP / MODE:MENU.
+//
+// Bluetooth 19B10001 (tekst): REP:3,V:0.45,T:620 (LIFT),
+//   JUMP:2,H:34.5,T:530 (JUMP: wysokosc cm, czas lotu ms), MODE:..., READY itd.
 
 #include <M5Unified.h>
 #include <BLEDevice.h>
@@ -25,8 +32,9 @@
 #include <BLE2902.h>
 #include "imu_fusion.h"
 #include "rep_detector.h"
+#include "jump_detector.h"
 
-const char *FW_VERSION = "3.0-sticks3";
+const char *FW_VERSION = "3.1-sticks3";
 const uint8_t ALGO_VERSION = 2;
 
 // ---------------------------------------------------------------------------
@@ -90,6 +98,14 @@ float bestVel = 0;           // najlepsza srednia predkosc w serii
 liftup::Rep lastRep = {0, 0, 0, 0, 0, 0};
 bool hasRep = false;
 
+// Skoki (tryb JUMP)
+liftup::JumpDetector jumps;
+float setJump[MAX_BARS];     // wysokosci ostatnich skokow [cm]
+int setJumpCount = 0;
+float bestJump = 0;          // najlepszy skok w serii [cm]
+bool hasJump = false;
+float lastAccNorm = 1.0f;
+
 // Wyjscie na USB
 enum OutputMode { MODE_DEBUG, MODE_RAW, MODE_QUIET };
 OutputMode mode = MODE_QUIET;   // domyslnie cisza (USB nie musi byc podlaczone)
@@ -103,7 +119,7 @@ int serialCmdLen = 0;
 // ---------------------------------------------------------------------------
 // Ekran
 // ---------------------------------------------------------------------------
-enum Screen { SCR_MENU, SCR_LIFT, SCR_SOON };
+enum Screen { SCR_MENU, SCR_LIFT, SCR_JUMP, SCR_SOON };
 Screen screen = SCR_MENU;
 const char *MENU_ITEMS[] = {"LIFT", "JUMP", "RSI"};
 const int MENU_COUNT = 3;
@@ -299,11 +315,20 @@ void calibrate() {
   }
 }
 
+// Aplikacja na telefonie przelacza widok wg tego komunikatu.
+void sendMode() {
+  sendText(screen == SCR_LIFT ? "MODE:LIFT" : screen == SCR_JUMP ? "MODE:JUMP" : "MODE:MENU");
+}
+
 void newSet() {
   reps.resetSet();
   setVelCount = 0;
   bestVel = 0;
   hasRep = false;
+  jumps.resetSet();
+  setJumpCount = 0;
+  bestJump = 0;
+  hasJump = false;
   sendStatus("RESET_OK");
   screenDirty = true;
 }
@@ -328,11 +353,18 @@ void loop() {
   }
 
   if (screen == SCR_LIFT && calibrated) readSensor();
+  if (screen == SCR_JUMP) readSensorJump();
   debugOutput();
   updateScreen();
 }
 
 void handleButtons() {
+  Screen before = screen;
+  handleButtonsScreen();
+  if (screen != before) sendMode();
+}
+
+void handleButtonsScreen() {
   switch (screen) {
     case SCR_MENU:
       if (M5.BtnB.wasClicked()) {
@@ -345,6 +377,10 @@ void handleButtons() {
           if (!calibrated) calibrate();
           lastSampleUs = micros();
           reps.abortSegment();
+        } else if (menuIndex == 1) {
+          screen = SCR_JUMP;
+          lastSampleUs = micros();
+          sendStatus("JUMP_READY");
         } else {
           screen = SCR_SOON;
           soonIndex = menuIndex;
@@ -359,6 +395,14 @@ void handleButtons() {
       } else if (M5.BtnA.wasClicked()) {
         newSet();
       }
+      if (M5.BtnB.wasClicked()) {
+        screen = SCR_MENU;
+        screenDirty = true;
+      }
+      break;
+
+    case SCR_JUMP:
+      if (M5.BtnA.wasClicked()) newSet();
       if (M5.BtnB.wasClicked()) {
         screen = SCR_MENU;
         screenDirty = true;
@@ -443,6 +487,59 @@ void processSample(float ax, float ay, float az, float gx, float gy, float gz, f
              "%lu,%.4f,%.4f,%.4f,%.2f,%.2f,%.2f,%.4f,%.3f,%d,%d\n",
              (unsigned long)((lastSampleUs - startUs) / 1000UL), ax, ay, az, gx, gy, gz,
              aVert, reps.liveV, isStill ? 1 : 0, reps.quiet ? 1 : 0);
+    Serial.print(line);
+  }
+}
+
+// Tryb JUMP: tylko dlugosc wektora przyspieszenia, bez kalibracji
+// (wynik nie zalezy od tego, jak urzadzenie jest obrocone na nodze).
+void readSensorJump() {
+  float ax, ay, az, gx, gy, gz;
+  uint32_t us;
+  if (!readImu(ax, ay, az, gx, gy, gz, us)) return;
+  float dt = (uint32_t)(us - lastSampleUs) * 1e-6f;
+  lastSampleUs = us;
+  if (dt <= 0) return;
+  if (dt > 0.05f) { longGaps++; dt = 0.05f; }
+  float an = sqrtf(ax * ax + ay * ay + az * az);
+  lastAccNorm = an;
+  int stateBefore = jumps.state;
+  if (jumps.update(an, dt)) onJump(jumps.last);
+  if ((stateBefore == 0) != (jumps.state == 0)) screenDirty = true;   // napis "lot"
+  rateSamples++;
+  samplesSinceDebug++;
+
+  if (Serial && mode == MODE_RAW) {
+    // t_ms,ax,ay,az,gx,gy,gz,a_norm,stan_skoku
+    char line[128];
+    snprintf(line, sizeof(line), "%lu,%.4f,%.4f,%.4f,%.2f,%.2f,%.2f,%.4f,%d\n",
+             (unsigned long)((lastSampleUs - startUs) / 1000UL), ax, ay, az, gx, gy, gz,
+             an, jumps.state);
+    Serial.print(line);
+  }
+}
+
+// Nowy skok: ekran + Bluetooth + USB.
+void onJump(const liftup::Jump &j) {
+  float cm = j.heightM * 100.0f;
+  hasJump = true;
+  if (cm > bestJump) bestJump = cm;
+  if (setJumpCount == MAX_BARS) {
+    memmove(setJump, setJump + 1, sizeof(float) * (MAX_BARS - 1));
+    setJumpCount--;
+  }
+  setJump[setJumpCount++] = cm;
+  screenDirty = true;
+
+  char txt[40];
+  snprintf(txt, sizeof(txt), "JUMP:%u,H:%.1f,T:%u", j.number, cm,
+           (unsigned)(j.flightS * 1000 + 0.5f));
+  sendText(txt);
+
+  if (Serial && mode != MODE_RAW) {
+    char line[128];
+    snprintf(line, sizeof(line), "# SKOK %u | wysokosc %.1f cm | lot %.0f ms | kontakt %.0f ms\n",
+             j.number, cm, j.flightS * 1000, j.contactS * 1000);
     Serial.print(line);
   }
 }
@@ -593,11 +690,57 @@ void drawLift() {
   }
 }
 
+void drawJump() {
+  drawTopBar(jumps.state != 0 ? "JUMP  * lot" : "JUMP");
+  const liftup::Jump &j = jumps.last;
+  char buf[24];
+  canvas.setTextDatum(top_left);
+  if (hasJump) {
+    snprintf(buf, sizeof(buf), "%.1f", j.heightM * 100);
+    canvas.setTextColor(COL_GREEN);
+  } else {
+    snprintf(buf, sizeof(buf), "--.-");
+    canvas.setTextColor(COL_DIM);
+  }
+  canvas.drawString(buf, 4, 24, &fonts::Font7);
+  canvas.setTextColor(COL_DIM);
+  canvas.drawString("cm wysokosc", 6, 76, &fonts::Font2);
+
+  int x = 150;
+  canvas.drawString("SKOKI", x, 22, &fonts::Font2);
+  canvas.setTextColor(COL_TEXT);
+  snprintf(buf, sizeof(buf), "%u", jumps.jumpTotal);
+  canvas.drawString(buf, x + 46, 20, &fonts::Font4);
+  canvas.setTextColor(COL_DIM);
+  if (hasJump) {
+    snprintf(buf, sizeof(buf), "lot %.0f ms", j.flightS * 1000);
+    canvas.drawString(buf, x, 46, &fonts::Font2);
+    snprintf(buf, sizeof(buf), "max %.1f cm", bestJump);
+    canvas.drawString(buf, x, 62, &fonts::Font2);
+  } else {
+    canvas.drawString("Skacz!", x, 46, &fonts::Font2);
+    canvas.drawString("A: nowa seria", x, 62, &fonts::Font2);
+    canvas.drawString("B: menu", x, 78, &fonts::Font2);
+  }
+
+  // slupki skokow (skala: najlepszy skok albo min. 60 cm)
+  const int top = 97, bottom = 134;
+  float scale = bestJump > 60 ? bestJump : 60;
+  canvas.drawFastHLine(0, bottom, canvas.width(), 0x2945);
+  int w = canvas.width() / MAX_BARS;
+  for (int i = 0; i < setJumpCount; i++) {
+    int h = (int)(setJump[i] / scale * (bottom - top));
+    if (h < 2) h = 2;
+    canvas.fillRect(i * w + 2, bottom - h, w - 4, h,
+                    setJump[i] >= bestJump * 0.95f ? COL_GREEN : COL_BLUE);
+  }
+}
+
 void updateScreen() {
   unsigned long ms = millis();
 
   // bateria co 10 s, nie w trakcie ruchu (odczyt idzie przez I2C)
-  if (!reps.inSegment && (lastBatteryMs == 0 || ms - lastBatteryMs > 10000)) {
+  if (!reps.inSegment && jumps.state == 0 && (lastBatteryMs == 0 || ms - lastBatteryMs > 10000)) {
     lastBatteryMs = ms;
     int p = M5.Power.getBatteryLevel();
     if (p != batteryPct) { batteryPct = p; screenDirty = true; }
@@ -612,6 +755,7 @@ void updateScreen() {
     canvas.fillScreen(COL_BG);
     if (screen == SCR_MENU) drawMenu();
     else if (screen == SCR_LIFT) drawLift();
+    else if (screen == SCR_JUMP) drawJump();
     else drawSoon();
     bandY = 0;
   }
@@ -631,7 +775,8 @@ void updateScreen() {
 // USB: podglad i komendy
 // ---------------------------------------------------------------------------
 void debugOutput() {
-  if (!Serial || mode != MODE_DEBUG || screen != SCR_LIFT) return;
+  if (!Serial || mode != MODE_DEBUG) return;
+  if (screen != SCR_LIFT && screen != SCR_JUMP) return;
   unsigned long ms = millis();
   if (ms - lastDebugMs < 100) return;
   float hz = samplesSinceDebug * 1000.0f / (ms - lastDebugMs);
@@ -639,6 +784,13 @@ void debugOutput() {
   samplesSinceDebug = 0;
 
   char line[140];
+  if (screen == SCR_JUMP) {
+    snprintf(line, sizeof(line), "|a|: %.2f g | %s | skoki: %u | %3.0f Hz\n", lastAccNorm,
+             jumps.state == 0 ? "ziemia" : (jumps.state == 1 ? "lot   " : "ladow."),
+             jumps.jumpTotal, hz);
+    Serial.print(line);
+    return;
+  }
   snprintf(line, sizeof(line),
            "przechyl: %5.1f st | a_pion: %+.3f g | v: %+.2f m/s | max v: %+.2f | %s | %3.0f Hz\n",
            fusion.tiltDeg(), lastAVert, reps.liveV, peakLiveV,
@@ -667,15 +819,20 @@ void handleCommand(const char *cmd) {
     mode = MODE_RAW;
     Serial.println("# RAW start");
     startUs = micros();
-    Serial.println("t_ms,ax_g,ay_g,az_g,gx_dps,gy_dps,gz_dps,a_pion_g,v_ms,bezruch,cisza");
+    if (screen == SCR_JUMP)
+      Serial.println("t_ms,ax_g,ay_g,az_g,gx_dps,gy_dps,gz_dps,a_norm_g,stan_skoku");
+    else
+      Serial.println("t_ms,ax_g,ay_g,az_g,gx_dps,gy_dps,gz_dps,a_pion_g,v_ms,bezruch,cisza");
   } else if (strcmp(cmd, "DEBUG") == 0) {
     mode = MODE_DEBUG;
-    Serial.println("# DEBUG (podglad dziala w trybie LIFT)");
+    Serial.println("# DEBUG (podglad dziala w trybie LIFT i JUMP)");
   } else if (strcmp(cmd, "STOP") == 0) {
     mode = MODE_QUIET;
     Serial.println("# STOP");
   } else if (strcmp(cmd, "RESET") == 0) {
     newSet();
+  } else if (strcmp(cmd, "MODE") == 0) {
+    sendMode();
   } else if (strcmp(cmd, "CAL") == 0) {
     calibrate();
   } else if (strcmp(cmd, "INFO") == 0) {

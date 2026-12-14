@@ -34,7 +34,7 @@
 #include "rep_detector.h"
 #include "jump_detector.h"
 
-const char *FW_VERSION = "3.1-sticks3";
+const char *FW_VERSION = "3.2-sticks3";
 const uint8_t ALGO_VERSION = 2;
 
 // ---------------------------------------------------------------------------
@@ -105,6 +105,8 @@ int setJumpCount = 0;
 float bestJump = 0;          // najlepszy skok w serii [cm]
 bool hasJump = false;
 float lastAccNorm = 1.0f;
+uint16_t shownRejects = 0;       // ile odrzucen juz pokazano
+unsigned long rejectShownMs = 0; // kiedy pokazano ostatnie odrzucenie
 
 // Wyjscie na USB
 enum OutputMode { MODE_DEBUG, MODE_RAW, MODE_QUIET };
@@ -505,6 +507,7 @@ void readSensorJump() {
   lastAccNorm = an;
   int stateBefore = jumps.state;
   if (jumps.update(an, dt)) onJump(jumps.last);
+  if (jumps.rejectCount != shownRejects) onJumpRejected();
   if ((stateBefore == 0) != (jumps.state == 0)) screenDirty = true;   // napis "lot"
   rateSamples++;
   samplesSinceDebug++;
@@ -515,6 +518,28 @@ void readSensorJump() {
     snprintf(line, sizeof(line), "%lu,%.4f,%.4f,%.4f,%.2f,%.2f,%.2f,%.4f,%d\n",
              (unsigned long)((lastSampleUs - startUs) / 1000UL), ax, ay, az, gx, gy, gz,
              an, jumps.state);
+    Serial.print(line);
+  }
+}
+
+const char *rejectText(int r) {
+  switch (r) {
+    case liftup::JumpDetector::REJ_SHORT: return "za krotki";
+    case liftup::JumpDetector::REJ_LONG: return "za dlugi";
+    case liftup::JumpDetector::REJ_NOT_FREEFALL: return "malo lotu";
+    default: return "";
+  }
+}
+
+// Skok odrzucony: powod na ekranie (5 s) i na USB - do strojenia progow.
+void onJumpRejected() {
+  shownRejects = jumps.rejectCount;
+  rejectShownMs = millis();
+  screenDirty = true;
+  if (Serial && mode != MODE_RAW) {
+    char line[128];
+    snprintf(line, sizeof(line), "# ODRZUCONY SKOK: %s | lot %.0f ms | niewazkosc %.0f%%\n",
+             rejectText(jumps.lastReject), jumps.rejectFlightS * 1000, jumps.rejectLowPct);
     Serial.print(line);
   }
 }
@@ -712,7 +737,16 @@ void drawJump() {
   snprintf(buf, sizeof(buf), "%u", jumps.jumpTotal);
   canvas.drawString(buf, x + 46, 20, &fonts::Font4);
   canvas.setTextColor(COL_DIM);
-  if (hasJump) {
+  bool showReject = shownRejects > 0 && millis() - rejectShownMs < 5000;
+  if (showReject) {
+    // ostatni odrzucony skok: powod, czas lotu, ile procent lotu bylo "niewazkie"
+    canvas.setTextColor(COL_RED);
+    snprintf(buf, sizeof(buf), "X %s", rejectText(jumps.lastReject));
+    canvas.drawString(buf, x, 46, &fonts::Font2);
+    snprintf(buf, sizeof(buf), "%.0fms %.0f%%", jumps.rejectFlightS * 1000, jumps.rejectLowPct);
+    canvas.drawString(buf, x, 62, &fonts::Font2);
+    canvas.setTextColor(COL_DIM);
+  } else if (hasJump) {
     snprintf(buf, sizeof(buf), "lot %.0f ms", j.flightS * 1000);
     canvas.drawString(buf, x, 46, &fonts::Font2);
     snprintf(buf, sizeof(buf), "max %.1f cm", bestJump);
@@ -745,6 +779,9 @@ void updateScreen() {
     int p = M5.Power.getBatteryLevel();
     if (p != batteryPct) { batteryPct = p; screenDirty = true; }
   }
+  static bool rejectVisible = false;
+  bool rv = shownRejects > 0 && ms - rejectShownMs < 5000;
+  if (rv != rejectVisible) { rejectVisible = rv; screenDirty = true; }
   static bool lastBle = false;
   if (lastBle != bleConnected) { lastBle = bleConnected; screenDirty = true; }
 

@@ -113,6 +113,13 @@ Jak to liczy: mierzy czas lotu (od oderwania stóp do lądowania) i z tego liczy
 
 Sprawdzenie dokładności (gdy będziesz chciał): nagraj skok telefonem w zwolnionym tempie (np. aplikacja **My Jump**) i porównaj wynik. Napisz mi kilka par liczb, a dostroję progi.
 
+Jeśli skok zostanie odrzucony, po prawej stronie ekranu przez 5 s widać na czerwono **X** i powód:
+- `za krotki`: lot poniżej 0,15 s,
+- `za dlugi`: lot powyżej 1 s,
+- `malo lotu`: w trakcie „lotu” urządzenie mało było w nieważkości (np. luźno przyczepione).
+
+Pod spodem jest czas lotu w ms i procent nieważkości. Przepisz mi te liczby, jeśli skoki są odrzucane.
+
 Jeśli skok się nie liczy albo liczy się przy chodzeniu, wpisz w Serial Monitorze `DEBUG` (w trybie JUMP) i wklej mi kilka linii z momentu skoku.
 
 ## 10. Wyniki na telefonie (Bluetooth)

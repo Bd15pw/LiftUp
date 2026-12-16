@@ -26,13 +26,13 @@ Uchwyt zostaje na sztandze, na kostce albo na pasku spodni, a sam M5StickS3 wkł
 - Boki są otwarte (zostają tylko narożniki "L" 6 mm wysokości), więc ekran, przyciski, USB-C, Grove i Hat2 są dostępne.
 
 ## Magnes — WAŻNE
-**Gdzie jest magnes sticka:** w oficjalnym modelu 3D M5Stack (`M5_Hardware/Products/K150_StickS3/Structures/StickS3.stl`) tylna ścianka ma jeden okrągły otwór **Ø12 mm dokładnie na środku** (12 mm od boku, 24 mm od końca). To miejsce na magnes ("magnetic back"). Dlatego w uchwycie jest **jedno gniazdo Ø12,3 × 3,1 mm na środku dna**, dokładnie naprzeciw. Uchwyt jest symetryczny, więc stick można wkładać w obie strony.
+**Gdzie jest magnes sticka:** w oficjalnym modelu 3D M5Stack (`M5_Hardware/Products/K150_StickS3/Structures/StickS3.stl`) tylna ścianka ma jeden okrągły otwór **Ø12 mm dokładnie na środku** (12 mm od boku, 24 mm od końca). To miejsce na magnes ("magnetic back"). Dlatego w uchwycie jest **jedno gniazdo Ø13,3 × 3,1 mm na środku dna (pod magnes 13 × 3 mm)**, dokładnie naprzeciw. Uchwyt jest symetryczny, więc stick można wkładać w obie strony.
 
 Szybki test na żywo: przesuń spinacz biurowy po plecach sticka — najmocniej powinien "kleić się" na środku.
 
 Do gniazda pasuje:
-- **magnes neodymowy 12 × 3 mm** — mocniejszy, ale trzeba pilnować biegunów: przyłóż magnes do pleców sticka, strona, która **przyciąga**, idzie **do góry**; zaznacz ją flamastrem przed wklejeniem,
-- albo **stalowy krążek / podkładka 12 mm** (grubość do 3 mm) — magnes sticka przyciągnie go zawsze, bez pilnowania biegunów.
+- **magnes neodymowy walcowy 13 × 3 mm (np. N38)** — mocniejszy, ale trzeba pilnować biegunów: przyłóż magnes do pleców sticka, strona, która **przyciąga**, idzie **do góry**; zaznacz ją flamastrem przed wklejeniem,
+- albo **stalowy krążek / podkładka 12–13 mm** (grubość do 3 mm) — magnes sticka przyciągnie go zawsze, bez pilnowania biegunów.
 
 Klej: cyjanoakryl ("kropelka") albo epoksyd.
 

@@ -37,7 +37,7 @@ SCIANKA_TUNELU = 1.6      # scianka miedzy tunelem a wglebieniem
 # Magnes sticka: wg oficjalnego modelu 3D M5Stack (M5_Hardware/Products/K150_StickS3/Structures/StickS3.stl)
 # w tylnej sciance jest jeden okragly otwor na magnes O12 mm dokladnie na srodku (12 / 24 mm od krawedzi).
 # Dlatego w obudowie jest JEDNO gniazdo O12 na srodku, naprzeciw magnesu sticka.
-MAGNES_D, MAGNES_H = 12.0, 3.0   # magnes neodymowy 12 x 3 mm (albo stalowa podkladka/krazek 12 mm)
+MAGNES_D, MAGNES_H = 13.0, 3.0   # magnes neodymowy walcowy 13 x 3 mm N38 (albo stalowy krazek 12-13 mm)
 MAGNES_LUZ_D, MAGNES_LUZ_H = 0.3, 0.1
 
 # Klips na pasek spodni

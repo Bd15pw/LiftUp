@@ -49,7 +49,7 @@ KLIPS_GRZBIET = 4.0       # dlugosc polaczenia jezyka z korpusem (gora klipsa)
 WARIANTY = {
     # nazwa: (rodzaj, promien wglebienia, glebokosc wglebienia)
     "sztanga": ("rzep", 14.5, 5.5),   # gryf olimpijski 28 mm (pasuje tez 25 mm i 29 mm)
-    "kostka": ("rzep", 40.0, 2.8),    # lagodne wygiecie pod kostke / lydke
+    "kostka": ("rzep", 0, 0),         # plaski spod na kostke (bez wglebienia)
     "klips": ("klips", 0, 0),         # klips za pasek spodni
 }
 # -------------------------------------------
@@ -165,7 +165,8 @@ def build(wariant):
 
     if rodzaj == "rzep":
         # wglebienie pod gryf / kostke (walec wzdluz X)
-        subtract(body, cylinder("rowek", r_rowka, OUT_L + 10, (0, 0, gl_rowka - r_rowka), axis="X", seg=192))
+        if gl_rowka > 0:
+            subtract(body, cylinder("rowek", r_rowka, OUT_L + 10, (0, 0, gl_rowka - r_rowka), axis="X", seg=192))
         # tunel na pasek rzepowy - w poprzek (Y)
         subtract(body, box("tunel", -TUNEL_SZER / 2, TUNEL_SZER / 2, -big, big, z_tunel0, z_tunel1))
     else:

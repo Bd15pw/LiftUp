@@ -94,7 +94,7 @@ Najczęstsze błędy:
    - **A przytrzymaj 1 s** = ponowna kalibracja (urządzenie musi leżeć nieruchomo),
    - **B** = powrót do menu (wyniki serii zostają),
    - **B przytrzymaj 1 s** = przełącz start serii: **z góry** (przysiad, ławka) / **z dołu** (martwy ciąg, wyciąg, zarzut). Urządzenie to zapamiętuje.
-5. Test ruchu (start **z góry**, tak jak przysiad): po kalibracji ekran pokazuje **ZDEJMIJ SZTANGE**. Weź urządzenie do ręki (to „zdjęcie ze stojaka”), potem trzymaj je spokojnie. Pasek się zapełnia, po 4 s jest **pik** i zielony ekran **GOTOWE**. Teraz opuść urządzenie płynnie ok. 50 cm, chwilę zatrzymaj i unieś z powrotem. Po zatrzymaniu na górze pojawi się powtórzenie. Trzymaj urządzenie bez obracania, na sztandze tak właśnie będzie. Szczegóły w punkcie 12.
+5. Test ruchu (start **z góry**, tak jak przysiad): po kalibracji ekran pokazuje **ZDEJMIJ SZTANGE**. Weź urządzenie do ręki (to „zdjęcie ze stojaka”), potem trzymaj je spokojnie. Pasek się zapełnia, po 4 s jest **pik** i zielony ekran **GOTOWE**. Teraz opuść urządzenie płynnie ok. 50 cm, chwilę zatrzymaj i unieś z powrotem. Po zatrzymaniu na górze pojawi się powtórzenie. Trzymaj urządzenie bez obracania, na sztandze tak właśnie będzie. Szczegóły w punkcie 12, a test gotowości opisuje `docs/TEST-GOTOWOSCI.md`.
 
 ## 9. Test trybu JUMP
 

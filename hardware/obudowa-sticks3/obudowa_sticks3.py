@@ -1,5 +1,6 @@
 """
 Obudowa (uchwyt) na M5StickS3 dla LIFT UP - model parametryczny w Blenderze.
+Warianty: sztanga (rzep), kostka (rzep), klips (pasek spodni).
 
 Uruchomienie (Blender 4.x / 5.x):
   blender --background --python obudowa_sticks3.py
@@ -26,22 +27,30 @@ SCIANKA = 2.4             # grubosc scianek naroznikow
 R_ZEWN = 3.0              # zaokraglenie naroznikow obudowy
 NAROZNIK = 6.0            # dlugosc ramion naroznikow "L" (reszta bokow otwarta: przyciski, USB, Grove, Hat)
 WYS_NAROZNIKA = 6.0       # wysokosc naroznikow nad dnem kieszeni (stick ma 15 mm)
-DNO = 2.5                 # dno kieszeni nad tunelem rzepu
+DNO = 3.8                 # dno kieszeni (miesci gniazdo magnesu 3.1 mm + 0.7 mm nad tunelem)
 
-RZEP_SZER = 20.0          # rzep 2 cm
+RZEP_SZER = 20.0          # pasek rzepowy 2 cm
 TUNEL_SZER = RZEP_SZER + 3.0
 TUNEL_WYS = 3.5
 SCIANKA_TUNELU = 1.6      # scianka miedzy tunelem a wglebieniem
 
-MAGNES_D, MAGNES_H = 8.0, 3.0   # magnesy neodymowe 8 x 3 mm (4 szt.)
+# Magnes sticka: wg oficjalnego modelu 3D M5Stack (M5_Hardware/Products/K150_StickS3/Structures/StickS3.stl)
+# w tylnej sciance jest jeden okragly otwor na magnes O12 mm dokladnie na srodku (12 / 24 mm od krawedzi).
+# Dlatego w obudowie jest JEDNO gniazdo O12 na srodku, naprzeciw magnesu sticka.
+MAGNES_D, MAGNES_H = 12.0, 3.0   # magnes neodymowy 12 x 3 mm (albo stalowa podkladka/krazek 12 mm)
 MAGNES_LUZ_D, MAGNES_LUZ_H = 0.3, 0.1
-MAGNES_X = 18.5           # srodek magnesu od srodka (poza tunelem)
-MAGNES_Y = 6.0
+
+# Klips na pasek spodni
+KLIPS_GRUB = 2.4          # grubosc jezyka klipsa (PETG sprezynuje)
+KLIPS_SZCZELINA = 4.0     # szczelina na pasek (pasek ok. 3-4 mm)
+KLIPS_ZACZEP = 1.6        # wysokosc garbu zaczepu przy wejsciu (zweza szczeline)
+KLIPS_GRZBIET = 4.0       # dlugosc polaczenia jezyka z korpusem (gora klipsa)
 
 WARIANTY = {
-    # nazwa: (promien wglebienia, glebokosc wglebienia)
-    "sztanga": (14.5, 5.5),   # gryf olimpijski 28 mm (pasuje tez 25 mm i 29 mm)
-    "kostka": (40.0, 2.8),    # lagodne wygiecie pod kostke / lydke
+    # nazwa: (rodzaj, promien wglebienia, glebokosc wglebienia)
+    "sztanga": ("rzep", 14.5, 5.5),   # gryf olimpijski 28 mm (pasuje tez 25 mm i 29 mm)
+    "kostka": ("rzep", 40.0, 2.8),    # lagodne wygiecie pod kostke / lydke
+    "klips": ("klips", 0, 0),         # klips za pasek spodni
 }
 # -------------------------------------------
 
@@ -108,6 +117,16 @@ def cylinder(name, r, depth, loc, axis="Z", seg=96):
     return ob
 
 
+def union(target, other):
+    m = target.modifiers.new("add", "BOOLEAN")
+    m.operation = "UNION"
+    m.solver = "EXACT"
+    m.object = other
+    bpy.context.view_layer.objects.active = target
+    bpy.ops.object.modifier_apply(modifier=m.name)
+    bpy.data.objects.remove(other, do_unlink=True)
+
+
 def subtract(target, cutter):
     m = target.modifiers.new("cut", "BOOLEAN")
     m.operation = "DIFFERENCE"
@@ -119,14 +138,22 @@ def subtract(target, cutter):
 
 
 def build(wariant):
-    r_rowka, gl_rowka = WARIANTY[wariant]
-    z_tunel0 = gl_rowka + SCIANKA_TUNELU
-    z_tunel1 = z_tunel0 + TUNEL_WYS
-    z_dno = z_tunel1 + DNO
+    rodzaj, r_rowka, gl_rowka = WARIANTY[wariant]
+    big = 100.0
+    md = MAGNES_D + MAGNES_LUZ_D
+    mh = MAGNES_H + MAGNES_LUZ_H
+
+    if rodzaj == "rzep":
+        z_tunel0 = gl_rowka + SCIANKA_TUNELU
+        z_tunel1 = z_tunel0 + TUNEL_WYS
+        z_spod = 0.0
+        z_dno = z_tunel1 + DNO
+    else:  # klips: jezyk 0..KLIPS_GRUB, szczelina, potem korpus
+        z_spod = KLIPS_GRUB + KLIPS_SZCZELINA
+        z_dno = z_spod + DNO
     z_top = z_dno + WYS_NAROZNIKA
 
     body = rounded_prism(f"obudowa_{wariant}", OUT_L, OUT_W, 0.0, z_top, R_ZEWN)
-    big = 100.0
 
     # kieszen na sticka
     subtract(body, box("kieszen", -POCKET_L / 2, POCKET_L / 2, -POCKET_W / 2, POCKET_W / 2, z_dno, z_top + 1))
@@ -135,16 +162,27 @@ def build(wariant):
     ya = POCKET_W / 2 - NAROZNIK
     subtract(body, box("bok_dlugi", -xa, xa, -big, big, z_dno, z_top + 1))
     subtract(body, box("bok_krotki", -big, big, -ya, ya, z_dno, z_top + 1))
-    # wglebienie pod gryf / kostke (walec wzdluz X)
-    subtract(body, cylinder("rowek", r_rowka, OUT_L + 10, (0, 0, gl_rowka - r_rowka), axis="X", seg=192))
-    # tunel na rzep - w poprzek (Y)
-    subtract(body, box("tunel", -TUNEL_SZER / 2, TUNEL_SZER / 2, -big, big, z_tunel0, z_tunel1))
-    # gniazda magnesow (od gory, w dnie kieszeni)
-    md = MAGNES_D + MAGNES_LUZ_D
-    mh = MAGNES_H + MAGNES_LUZ_H
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            subtract(body, cylinder("magnes", md / 2, mh * 2, (sx * MAGNES_X, sy * MAGNES_Y, z_dno), seg=64))
+
+    if rodzaj == "rzep":
+        # wglebienie pod gryf / kostke (walec wzdluz X)
+        subtract(body, cylinder("rowek", r_rowka, OUT_L + 10, (0, 0, gl_rowka - r_rowka), axis="X", seg=192))
+        # tunel na pasek rzepowy - w poprzek (Y)
+        subtract(body, box("tunel", -TUNEL_SZER / 2, TUNEL_SZER / 2, -big, big, z_tunel0, z_tunel1))
+    else:
+        # szczelina klipsa: otwarta od strony -X, grzbiet (polaczenie) po stronie +X
+        subtract(body, box("szczelina", -big, OUT_L / 2 - KLIPS_GRZBIET, -big, big, KLIPS_GRUB, z_spod))
+        # garb zaczepu na jezyku przy wejsciu (walec wzdluz Y) - trzyma pasek
+        garb = cylinder("garb", KLIPS_ZACZEP, OUT_W, (-OUT_L / 2 + 6.0, 0, KLIPS_GRUB), axis="X", seg=48)
+        garb.rotation_euler = (math.radians(90), 0, 0)
+        union(body, garb)
+        # skos na wejsciu (latwiej wsunac pasek): sciecie dolnej krawedzi korpusu przy wejsciu
+        skos = box("skos", -2.5, 2.5, -big, big, -2.5, 2.5)
+        skos.rotation_euler = (0, math.radians(45), 0)
+        skos.location = (-OUT_L / 2, 0, z_spod)
+        subtract(body, skos)
+
+    # gniazdo magnesu (od gory, na srodku dna kieszeni = naprzeciw magnesu sticka)
+    subtract(body, cylinder("magnes", md / 2, mh * 2, (0, 0, z_dno), seg=96))
 
     # sprawdzenie szczelnosci siatki
     bm = bmesh.new()
@@ -154,10 +192,10 @@ def build(wariant):
     nm = [e for e in bm.edges if not e.is_manifold]
     bm.to_mesh(body.data)
     bm.free()
-    min_tunel_magnes = MAGNES_X - md / 2 - TUNEL_SZER / 2
+    nad = (z_dno - mh - z_tunel1) if rodzaj == "rzep" else (z_dno - mh - z_spod)
     dims = tuple(round(d, 2) for d in body.dimensions)
     print(f"[{wariant}] wymiary {dims} mm, krawedzie non-manifold: {len(nm)}, "
-          f"scianka magnes-tunel: {min_tunel_magnes:.2f} mm, wysokosc z wlozonym stickiem: {z_dno + DEV_H:.1f} mm")
+          f"material pod magnesem: {nad:.2f} mm, wysokosc z wlozonym stickiem: {z_dno + DEV_H:.1f} mm")
     return body, len(nm)
 
 

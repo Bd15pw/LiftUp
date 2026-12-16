@@ -86,14 +86,15 @@ Najczęstsze błędy:
 2. **Połóż urządzenie nieruchomo na stole**, wybierz **LIFT**. Pojawi się „KALIBRACJA” (ok. 1 s). Jeśli się ruszało, kalibracja powtórzy się sama.
 3. Ekran LIFT:
    - duża liczba po lewej = **średnia prędkość fazy w górę** ostatniego powtórzenia (m/s), kolor: niebieski ≥ 0,8, pomarańczowy ≥ 0,4, czerwony poniżej,
-   - po prawej: liczba powtórzeń (**POWT**), prędkość szczytowa (**max**), zakres ruchu (**ROM**), **spadek** prędkości względem najlepszego powtórzenia w serii (czerwony od 20 %),
+   - po prawej: liczba powtórzeń (**POWT**), **tempo** (np. `1.4-0.3-0.8` = sekundy w dół - pauza na dole - w górę), zakres ruchu (**ROM**), **spadek** prędkości względem najlepszego powtórzenia w serii (czerwony od 20 %),
    - na dole słupki powtórzeń w serii (wyższy = szybciej),
    - u góry: `BT ok` gdy telefon połączony, procent baterii.
 4. Przyciski w LIFT:
-   - **A** (klik) = nowa seria (licznik od zera),
+   - **A** (klik) = nowa seria (licznik od zera, znowu czeka na ustawienie się),
    - **A przytrzymaj 1 s** = ponowna kalibracja (urządzenie musi leżeć nieruchomo),
-   - **B** = powrót do menu (wyniki serii zostają).
-5. Test ruchu: weź urządzenie do ręki, unieś płynnie ok. 50 cm w górę, zatrzymaj, odłóż. Po zatrzymaniu (ok. 0,2 s spokoju) powinno pojawić się powtórzenie. Trzymaj urządzenie bez obracania, na sztandze tak właśnie będzie.
+   - **B** = powrót do menu (wyniki serii zostają),
+   - **B przytrzymaj 1 s** = przełącz start serii: **z góry** (przysiad, ławka) / **z dołu** (martwy ciąg, wyciąg, zarzut). Urządzenie to zapamiętuje.
+5. Test ruchu (start **z góry**, tak jak przysiad): po kalibracji ekran pokazuje **ZDEJMIJ SZTANGE**. Weź urządzenie do ręki (to „zdjęcie ze stojaka”), potem trzymaj je spokojnie. Pasek się zapełnia, po 4 s jest **pik** i zielony ekran **GOTOWE**. Teraz opuść urządzenie płynnie ok. 50 cm, chwilę zatrzymaj i unieś z powrotem. Po zatrzymaniu na górze pojawi się powtórzenie. Trzymaj urządzenie bez obracania, na sztandze tak właśnie będzie. Szczegóły w punkcie 12.
 
 ## 9. Test trybu JUMP
 
@@ -152,3 +153,49 @@ Jeśli **Bartek-LiftUp** nie pojawia się na liście: sprawdź lokalizację, wy�
 3. `INFO` pokazuje średnią częstotliwość, przerwy i baterię. `STOP` wyłącza podgląd. `RAW` = surowe dane do nagrywania (`tools/record_raw.py`).
 
 Nie włączaj jednocześnie XIAO i M5StickS3 (oba mają tę samą nazwę Bluetooth).
+
+## 12. Start serii, tempo i test gotowości (od wersji 3.3)
+
+### Start serii: zdejmowanie sztangi się nie liczy
+
+Kalibracji **nie trzeba** robić przed każdą serią. Robisz ją raz na początku treningu (urządzenie przyczepione do sztangi, sztanga leży na stojaku), a potem urządzenie samo pilnuje ustawienia w trakcie ruchu i poprawia się w każdej chwili spokoju. Dlatego nie ma kalibracji „po 8 s”: kalibracja w czasie zdejmowania sztangi byłaby niedokładna, a nie jest potrzebna.
+
+Jak wygląda seria (start **z góry**, np. przysiad):
+1. Kliknij **Nowa seria** (w telefonie albo przycisk A). Ekran: **ZDEJMIJ SZTANGE**.
+2. Wejdź pod sztangę, zdejmij ją, wyjdź ze stojaka. Te ruchy się nie liczą.
+3. Stań w pozycji startowej i **stój spokojnie 4 s** (oddychanie i lekkie drgania nie przeszkadzają). Na ekranie zapełnia się pasek.
+4. **Pik** w urządzeniu i w telefonie, zielony ekran **GOTOWE**. Zaczynaj.
+5. Dodatkowo: przy starcie z góry powtórzenie liczy się tylko, gdy sztanga najpierw zjedzie w dół (min. 8 cm). Zdjęcie sztangi to sam ruch w górę, więc nigdy nie będzie powtórzeniem, nawet gdyby pik był za wcześnie.
+
+Start **z dołu** (martwy ciąg, wyciąg, zarzut): po „Nowa seria” stań przy ciężarze i stój spokojnie 4 s, pik, zaczynaj od ruchu w górę.
+
+Czas spokoju (2 do 6 s) wybierasz w aplikacji: **Czas na ustawienie się**. Start z góry albo z dołu ustawia się sam po wyborze ćwiczenia w aplikacji (albo B przytrzymaj 1 s na urządzeniu).
+
+### Tempo i czas pod napięciem (TUT)
+
+Dla każdego powtórzenia urządzenie mierzy:
+- **d** = faza w dół (ekscentryczna), w sekundach,
+- **p** = pauza na dole,
+- **g** = faza w górę (koncentryczna).
+
+W aplikacji: **Tempo d-p-g** (np. `1.4-0.3-0.8`), **TUT powt.** (suma dla powtórzenia) i **TUT seria** (suma całej serii). Na urządzeniu tempo jest po prawej stronie ekranu.
+Przy starcie z dołu pierwsze powtórzenie nie ma fazy w dół (ciężar leżał), więc pokazuje tylko fazę w górę. Kolejne liczą opuszczenie poprzedniego powtórzenia i czas na dole (do 5 s; dłuższy postój to już odpoczynek, nie pauza).
+
+### Test gotowości (3 skoki CMJ)
+
+1. Urządzenie na kostce, tak jak w trybie JUMP. Połącz telefon.
+2. Aplikacja → zakładka **JUMP** → **Start testu**. Urządzenie samo przejdzie w tryb JUMP.
+3. 3 skoki CMJ: ręce na biodrach, szybkie ugięcie nóg i skok na maksa. 10 do 15 s przerwy między skokami.
+4. Po 3. skoku aplikacja pokaże wynik i zapisze go w historii.
+
+Pierwsze 3 testy zbierają Twoją średnią. Od 4. testu aplikacja porównuje średnią z 3 skoków z Twoją średnią z ostatnich 10 testów:
+- **+5 % i więcej**: ŚWIETNA FORMA,
+- **od -5 % do +5 %**: ŚWIEŻY (norma),
+- **od -10 % do -5 %**: LEKKO ZMĘCZONY,
+- **poniżej -10 %**: ZMĘCZONY.
+
+To progi na start. Po kilku tygodniach testów można je dopasować do Ciebie. Żeby porównanie miało sens, rób test zawsze tak samo: o podobnej porze, po tej samej krótkiej rozgrzewce, przed treningiem.
+
+### Nowe komendy (Serial Monitor albo Bluetooth)
+
+`START:GORA`, `START:DOL`, `HOLD:4` (sekundy spokoju), `LIFT`, `JUMP` (przejście do trybu). `INFO` pokazuje też te ustawienia i licznik odrzuconych ruchów w górę bez zejścia.

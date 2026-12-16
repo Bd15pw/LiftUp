@@ -1,4 +1,4 @@
-// LIFT UP - firmware dla M5StickS3 (wersja 3.1-sticks3)
+// LIFT UP - firmware dla M5StickS3 (wersja 3.3-sticks3)
 //
 // Co robi ta wersja:
 //  - menu na ekranie: LIFT / JUMP / RSI (RSI na razie "wkrotce"),
@@ -10,32 +10,44 @@
 //  - wynik na ekranie + przez Bluetooth do aplikacji (ten sam protokol co
 //    na XIAO, wiec aplikacja vbt-tracker.html dziala bez zmian),
 //  - przez USB: podglad (DEBUG) i surowe dane CSV (RAW) do nagrywania.
+//  - od 3.3: start serii po ustawieniu sie (4 s spokoju -> pik + zielony
+//    ekran "GOTOWE"), zdjecie sztangi ze stojaka nie liczy sie jako
+//    powtorzenie, tempo (faza w dol / pauza / faza w gore) kazdego powtorzenia.
 //
 // Przyciski (A = KEY1, B = KEY2):
 //   MENU:  B = nastepna pozycja, A = wybierz
-//   LIFT:  A = nowa seria (licznik od zera)
+//   LIFT:  A = nowa seria (licznik od zera, czeka na ustawienie sie)
 //          A przytrzymaj 1 s = kalibracja (urzadzenie musi lezec nieruchomo)
 //          B = powrot do menu
+//          B przytrzymaj 1 s = start z GORY (przysiad, lawka) / z DOLU
+//          (martwy ciag, wyciag, zarzut); zapamietywane po wylaczeniu
 //   JUMP:  A = nowa seria, B = powrot do menu
 //   Przycisk zasilania (bok): 1x = wlacz / restart, 2x szybko = wylacz.
 //
 // Komendy (Serial Monitor 115200, "New Line", albo BLE 19B10002):
 //   DEBUG, RAW, STOP, RESET, CAL, INFO - jak w wersji dla XIAO,
-//   MODE - urzadzenie odsyla MODE:LIFT / MODE:JUMP / MODE:MENU.
+//   MODE - urzadzenie odsyla MODE:LIFT / MODE:JUMP / MODE:MENU,
+//   LIFT, JUMP - przejscie do trybu (z telefonu),
+//   START:GORA, START:DOL - skad zaczyna sie powtorzenie,
+//   HOLD:4 - ile sekund spokoju przed startem serii (0.5-10).
 //
 // Bluetooth 19B10001 (tekst): REP:3,V:0.45,T:620 (LIFT),
 //   JUMP:2,H:34.5,T:530 (JUMP: wysokosc cm, czas lotu ms), MODE:..., READY itd.
+//   SET:WAIT (czeka na ustawienie sie), SET:GO (gotowe, liczy powtorzenia),
+//   START:GORA / START:DOL, HOLD:4.0 (ustawienia).
 
 #include <M5Unified.h>
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLE2902.h>
+#include <Preferences.h>
 #include "imu_fusion.h"
 #include "rep_detector.h"
 #include "jump_detector.h"
 
-const char *FW_VERSION = "3.2-sticks3";
-const uint8_t ALGO_VERSION = 2;
+const char *FW_VERSION = "3.3-sticks3";
+const uint8_t ALGO_VERSION = 3;   // 3 = start serii po ustawieniu sie + tempo
+Preferences prefs;                // ustawienia zapamietane po wylaczeniu
 
 // ---------------------------------------------------------------------------
 // Bluetooth (te same UUID i format co na XIAO)
@@ -95,7 +107,8 @@ const int MAX_BARS = 12;
 float setVel[MAX_BARS];      // srednie predkosci ostatnich powtorzen
 int setVelCount = 0;         // ile jest w tablicy
 float bestVel = 0;           // najlepsza srednia predkosc w serii
-liftup::Rep lastRep = {0, 0, 0, 0, 0, 0};
+liftup::Rep lastRep = {0, 0, 0, 0, 0, 0, 0, 0};
+float lastCalmShown = -1;    // do odswiezania paska "ustaw sie"
 bool hasRep = false;
 
 // Skoki (tryb JUMP)
@@ -237,8 +250,14 @@ void setup() {
   setupImuRate();
   setupBle();
   M5.BtnA.setHoldThresh(1000);   // "przytrzymaj A" = 1 s
+  M5.BtnB.setHoldThresh(1000);
+  M5.Speaker.setVolume(160);
 
   reps.quietWindow = 30;  // ok. 150 ms przy 200 Hz
+  prefs.begin("liftup", false);
+  reps.startFromTop = prefs.getBool("fromTop", true);
+  reps.holdS = prefs.getFloat("holdS", 4.0f);
+  reps.resetSet();
 
   Serial.print("LIFT UP firmware ");
   Serial.println(FW_VERSION);
@@ -312,6 +331,8 @@ void calibrate() {
     rateSamples = 0;
     calibrated = true;
     sendStatus("READY");
+    reps.resetSet();          // po kalibracji czekamy na ustawienie sie
+    sendStatus("SET:WAIT");
     screenDirty = true;
     return;
   }
@@ -332,7 +353,45 @@ void newSet() {
   bestJump = 0;
   hasJump = false;
   sendStatus("RESET_OK");
+  if (screen == SCR_LIFT) sendStatus("SET:WAIT");
+  lastCalmShown = -1;
   screenDirty = true;
+}
+
+// Seria gotowa: pik, zielony ekran, wiadomosc do telefonu.
+void onArmed() {
+  sendStatus("SET:GO");
+  M5.Speaker.tone(2200, 120);
+  screenDirty = true;
+}
+
+void sendSettings() {
+  sendText(reps.startFromTop ? "START:GORA" : "START:DOL");
+  char b[16];
+  snprintf(b, sizeof(b), "HOLD:%.1f", reps.holdS);
+  sendText(b);
+}
+
+void setStartFromTop(bool top) {
+  reps.startFromTop = top;
+  prefs.putBool("fromTop", top);
+  sendSettings();
+  newSet();
+}
+
+void goLift() {
+  screen = SCR_LIFT;
+  screenDirty = true;
+  if (!calibrated) calibrate();
+  lastSampleUs = micros();
+  reps.abortSegment();
+}
+
+void goJump() {
+  screen = SCR_JUMP;
+  screenDirty = true;
+  lastSampleUs = micros();
+  sendStatus("JUMP_READY");
 }
 
 // ---------------------------------------------------------------------------
@@ -375,14 +434,9 @@ void handleButtonsScreen() {
       }
       if (M5.BtnA.wasClicked()) {
         if (menuIndex == 0) {
-          screen = SCR_LIFT;
-          if (!calibrated) calibrate();
-          lastSampleUs = micros();
-          reps.abortSegment();
+          goLift();
         } else if (menuIndex == 1) {
-          screen = SCR_JUMP;
-          lastSampleUs = micros();
-          sendStatus("JUMP_READY");
+          goJump();
         } else {
           screen = SCR_SOON;
           soonIndex = menuIndex;
@@ -397,7 +451,9 @@ void handleButtonsScreen() {
       } else if (M5.BtnA.wasClicked()) {
         newSet();
       }
-      if (M5.BtnB.wasClicked()) {
+      if (M5.BtnB.wasHold()) {
+        setStartFromTop(!reps.startFromTop);
+      } else if (M5.BtnB.wasClicked()) {
         screen = SCR_MENU;
         screenDirty = true;
       }
@@ -467,7 +523,13 @@ void processSample(float ax, float ay, float az, float gx, float gy, float gz, f
   bool wasInSegment = reps.inSegment;
   uint16_t endedBefore = reps.segEnded;
   int n = reps.update(aVert, an, gn, dt);
+  if (reps.justArmed) onArmed();
   for (int i = 0; i < n; i++) onRep(reps.reps[i]);
+  // pasek "ustaw sie" odswiezamy co 0,5 s
+  if (reps.setState == liftup::RepDetector::WAIT_CALM) {
+    float c = floorf(reps.calmTime * 2) / 2;
+    if (c != lastCalmShown) { lastCalmShown = c; screenDirty = true; }
+  }
   if (wasInSegment != reps.inSegment) screenDirty = true;   // napis "RUCH"
 
   if (Serial && mode == MODE_DEBUG && reps.segEnded != endedBefore) {
@@ -576,9 +638,10 @@ static uint16_t clampU16(float x) {
 }
 
 // Nowe powtorzenie: ekran + Bluetooth + USB.
-// Paczka binarna (little-endian), 12 bajtow:
+// Paczka binarna (little-endian), 16 bajtow:
 //   0-1 numer, 2-3 srednia [mm/s], 4-5 szczyt [mm/s], 6-7 zakres [mm],
-//   8-9 czas fazy w gore [ms], 10 wersja algorytmu, 11 flagi
+//   8-9 czas fazy w gore [ms], 10 wersja algorytmu, 11 flagi,
+//   12-13 czas fazy w dol [ms], 14-15 pauza na dole [ms] (od wersji 3)
 void onRep(const liftup::Rep &r) {
   lastRep = r;
   hasRep = true;
@@ -592,11 +655,14 @@ void onRep(const liftup::Rep &r) {
 
   uint16_t f[5] = {r.number, clampU16(r.meanVel * 1000), clampU16(r.peakVel * 1000),
                    clampU16(r.rom * 1000), clampU16(r.duration * 1000)};
-  uint8_t pkt[12];
+  uint8_t pkt[16];
   for (int i = 0; i < 5; i++) { pkt[2 * i] = f[i] & 0xFF; pkt[2 * i + 1] = f[i] >> 8; }
   pkt[10] = ALGO_VERSION;
   pkt[11] = r.flags;
-  repChar->setValue(pkt, 12);
+  uint16_t ecc = clampU16(r.eccS * 1000), pause = clampU16(r.pauseS * 1000);
+  pkt[12] = ecc & 0xFF; pkt[13] = ecc >> 8;
+  pkt[14] = pause & 0xFF; pkt[15] = pause >> 8;
+  repChar->setValue(pkt, 16);
   if (bleConnected) repChar->notify();
 
   char txt[40];
@@ -606,8 +672,10 @@ void onRep(const liftup::Rep &r) {
   if (Serial && mode != MODE_RAW) {
     char line[128];
     snprintf(line, sizeof(line),
-             "# POWT %u | srednia %.2f m/s | szczyt %.2f m/s | zakres %.0f cm | czas %.2f s%s\n",
-             r.number, r.meanVel, r.peakVel, r.rom * 100, r.duration,
+             "# POWT %u | srednia %.2f m/s | szczyt %.2f m/s | zakres %.0f cm | "
+             "tempo %.1f-%.1f-%.1f s (dol-pauza-gora) | TUT %.1f s%s\n",
+             r.number, r.meanVel, r.peakVel, r.rom * 100, r.eccS, r.pauseS, r.duration,
+             r.eccS + r.pauseS + r.duration,
              (r.flags & liftup::REP_FLAG_BIG_DRIFT) ? " | duzy dryf" : "");
     Serial.print(line);
   }
@@ -661,8 +729,52 @@ void drawSoon() {
   canvas.drawString("A lub B: powrot do menu", 120, 134, &fonts::Font2);
 }
 
+// Ekran przed startem serii: "zdejmij sztange" / "ustaw sie" (pasek
+// postepu spokoju) / "GOTOWE" (zielony, do pierwszego powtorzenia).
+// Zwraca true, gdy narysowal (wtedy zwyklego ekranu LIFT nie rysujemy).
+bool drawSetStart() {
+  using RD = liftup::RepDetector;
+  if (reps.setState == RD::ARMED && reps.repTotal > 0) return false;
+  char buf[32];
+  canvas.setTextDatum(middle_center);
+  if (reps.setState == RD::ARMED) {
+    canvas.fillRect(0, 21, canvas.width(), canvas.height() - 21, COL_GREEN);
+    canvas.setTextColor(COL_BG);
+    canvas.drawString("GOTOWE", 120, 62, &fonts::Font4);
+    canvas.drawString("zaczynaj powtorzenia", 120, 98, &fonts::Font2);
+  } else if (reps.setState == RD::WAIT_MOVE) {
+    canvas.setTextColor(COL_AMBER);
+    canvas.drawString("ZDEJMIJ SZTANGE", 120, 50, &fonts::Font4);
+    canvas.setTextColor(COL_TEXT);
+    snprintf(buf, sizeof(buf), "potem stoj spokojnie %.0f s", reps.holdS);
+    canvas.drawString(buf, 120, 84, &fonts::Font2);
+    canvas.setTextColor(COL_DIM);
+    canvas.drawString("B 1s: start z dolu", 120, 116, &fonts::Font2);
+  } else {
+    canvas.setTextColor(COL_AMBER);
+    canvas.drawString("USTAW SIE", 120, 46, &fonts::Font4);
+    float left = reps.holdS - reps.calmTime;
+    if (left < 0) left = 0;
+    canvas.setTextColor(COL_TEXT);
+    snprintf(buf, sizeof(buf), "stoj spokojnie: %.1f s", left);
+    canvas.drawString(buf, 120, 78, &fonts::Font2);
+    int w = (int)(200 * reps.calmTime / reps.holdS);
+    if (w > 200) w = 200;
+    canvas.drawRoundRect(20, 96, 200, 14, 4, COL_DIM);
+    if (w > 0) canvas.fillRoundRect(20, 96, w, 14, 4, COL_GREEN);
+    canvas.setTextColor(COL_DIM);
+    canvas.drawString(reps.startFromTop ? "start z gory (B 1s: zmien)" : "start z dolu (B 1s: zmien)",
+                      120, 124, &fonts::Font2);
+  }
+  canvas.setTextDatum(top_left);
+  return true;
+}
+
 void drawLift() {
-  drawTopBar(reps.inSegment ? "LIFT  * ruch" : "LIFT");
+  const char *title = reps.startFromTop ? (reps.inSegment ? "LIFT gora  * ruch" : "LIFT gora")
+                                        : (reps.inSegment ? "LIFT dol  * ruch" : "LIFT dol");
+  drawTopBar(title);
+  if (drawSetStart()) return;
 
   // Lewa strona: srednia predkosc ostatniego powtorzenia (duze cyfry)
   char buf[24];
@@ -687,7 +799,11 @@ void drawLift() {
 
   canvas.setTextColor(COL_DIM);
   if (hasRep) {
-    snprintf(buf, sizeof(buf), "max %.2f", lastRep.peakVel);
+    // tempo: faza w dol - pauza - faza w gore [s]
+    if (lastRep.eccS > 0)
+      snprintf(buf, sizeof(buf), "%.1f-%.1f-%.1f", lastRep.eccS, lastRep.pauseS, lastRep.duration);
+    else
+      snprintf(buf, sizeof(buf), "w gore %.1f s", lastRep.duration);
     canvas.drawString(buf, x, 46, &fonts::Font2);
     snprintf(buf, sizeof(buf), "ROM %.0f cm", lastRep.rom * 100);
     canvas.drawString(buf, x, 62, &fonts::Font2);
@@ -820,7 +936,7 @@ void debugOutput() {
   lastDebugMs = ms;
   samplesSinceDebug = 0;
 
-  char line[140];
+  char line[160];
   if (screen == SCR_JUMP) {
     snprintf(line, sizeof(line), "|a|: %.2f g | %s | skoki: %u | %3.0f Hz\n", lastAccNorm,
              jumps.state == 0 ? "ziemia" : (jumps.state == 1 ? "lot   " : "ladow."),
@@ -829,9 +945,12 @@ void debugOutput() {
     return;
   }
   snprintf(line, sizeof(line),
-           "przechyl: %5.1f st | a_pion: %+.3f g | v: %+.2f m/s | max v: %+.2f | %s | %3.0f Hz\n",
+           "przechyl: %5.1f st | a_pion: %+.3f g | v: %+.2f m/s | max v: %+.2f | %s | seria: %s %.1f s | %3.0f Hz\n",
            fusion.tiltDeg(), lastAVert, reps.liveV, peakLiveV,
-           reps.inSegment ? "ruch " : (reps.quiet ? "cisza" : "czeka"), hz);
+           reps.inSegment ? "ruch " : (reps.quiet ? "cisza" : "czeka"),
+           reps.setState == liftup::RepDetector::ARMED ? "GO   "
+               : (reps.setState == liftup::RepDetector::WAIT_MOVE ? "zdejm" : "ustaw"),
+           reps.calmTime, hz);
   Serial.print(line);
   peakLiveV = 0;
 }
@@ -870,6 +989,22 @@ void handleCommand(const char *cmd) {
     newSet();
   } else if (strcmp(cmd, "MODE") == 0) {
     sendMode();
+    sendSettings();
+  } else if (strcmp(cmd, "LIFT") == 0) {
+    if (screen != SCR_LIFT) { goLift(); sendMode(); }
+  } else if (strcmp(cmd, "JUMP") == 0) {
+    if (screen != SCR_JUMP) { goJump(); sendMode(); }
+  } else if (strcmp(cmd, "START:GORA") == 0) {
+    if (!reps.startFromTop) setStartFromTop(true); else sendSettings();
+  } else if (strcmp(cmd, "START:DOL") == 0) {
+    if (reps.startFromTop) setStartFromTop(false); else sendSettings();
+  } else if (strncmp(cmd, "HOLD:", 5) == 0) {
+    float h = atof(cmd + 5);
+    if (h >= 0.5f && h <= 10.0f) {
+      reps.holdS = h;
+      prefs.putFloat("holdS", h);
+    }
+    sendSettings();
   } else if (strcmp(cmd, "CAL") == 0) {
     calibrate();
   } else if (strcmp(cmd, "INFO") == 0) {
@@ -881,6 +1016,9 @@ void handleCommand(const char *cmd) {
     Serial.print("# przerwy > 50 ms: "); Serial.println((float)longGaps, 0);
     Serial.print("# blad pionu (bias) [g]: "); Serial.println(reps.aBias, 4);
     Serial.print("# bateria [%]: "); Serial.println(batteryPct);
+    Serial.print("# start serii: "); Serial.println(reps.startFromTop ? "z gory" : "z dolu");
+    Serial.print("# spokoj przed startem [s]: "); Serial.println(reps.holdS, 1);
+    Serial.print("# odrzucone ruchy w gore bez zejscia: "); Serial.println(reps.noEccRejects);
   } else {
     Serial.print("# Nieznana komenda: ");
     Serial.println(cmd);

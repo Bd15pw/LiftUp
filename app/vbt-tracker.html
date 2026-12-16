@@ -65,6 +65,30 @@
   .history-item .date{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--text-dim);}
   .history-item .right{font-family:'IBM Plex Mono',monospace;text-align:right;color:var(--text-dim);}
   .history-item .right b{color:var(--text);}
+  #liftTempo{font-size:16px;white-space:nowrap;}
+  .metrics.second{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);}
+  .setbanner{border-radius:var(--radius);padding:14px 16px;margin-bottom:14px;font-weight:600;border:1px solid var(--line);}
+  .setbanner .t{font-family:'Oswald',sans-serif;font-size:24px;letter-spacing:.04em;}
+  .setbanner .s{font-size:13px;font-weight:500;margin-top:2px;}
+  .setbanner.wait{background:rgba(255,176,32,.12);color:var(--zone-mid);border-color:rgba(255,176,32,.4);}
+  .setbanner.go{background:var(--jump);color:#08130D;border-color:var(--jump);}
+  .settings{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;}
+  .settings label{font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.08em;color:var(--text-dim);text-transform:uppercase;display:block;margin-bottom:4px;}
+  .settings select{width:100%;}
+  .btn2{background:var(--surface-2);color:var(--text);border:1px solid var(--line);padding:11px 14px;font-size:14px;}
+  .btn1{background:var(--jump);color:#08130D;padding:12px 16px;font-size:14.5px;width:100%;}
+  .ready p{font-size:13px;color:var(--text-dim);margin:0 0 12px;line-height:1.45;}
+  .ready .jl{display:flex;gap:8px;margin:10px 0;}
+  .ready .jl div{flex:1;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px 0;text-align:center;font-family:'IBM Plex Mono',monospace;font-size:16px;font-weight:600;}
+  .ready .jl div.todo{color:var(--text-dim);font-weight:400;}
+  .verdict{border-radius:12px;padding:14px;margin:10px 0;text-align:center;}
+  .verdict .t{font-family:'Oswald',sans-serif;font-size:28px;font-weight:700;letter-spacing:.04em;}
+  .verdict .s{font-size:13px;margin-top:4px;}
+  .v-top{background:rgba(47,111,237,.18);color:#8FB2FF;}
+  .v-ok{background:rgba(47,191,113,.16);color:var(--jump);}
+  .v-mid{background:rgba(255,176,32,.14);color:var(--zone-mid);}
+  .v-bad{background:rgba(232,70,47,.16);color:var(--zone-slow);}
+  .v-info{background:var(--surface-2);color:var(--text);}
   .hidden{display:none;}
 </style>
 </head>
@@ -83,6 +107,15 @@
 
   <!-- LIFT -->
   <div id="liftView">
+    <div class="settings">
+      <div><label for="exerciseSelect">Ćwiczenie</label><select id="exerciseSelect"></select></div>
+      <div><label for="holdSelect">Czas na ustawienie się</label>
+        <select id="holdSelect">
+          <option value="2">2 s</option><option value="3">3 s</option><option value="4" selected>4 s</option>
+          <option value="5">5 s</option><option value="6">6 s</option>
+        </select></div>
+    </div>
+    <div id="setBanner" class="setbanner hidden"><div class="t" id="setBannerT"></div><div class="s" id="setBannerS"></div></div>
     <div class="hero">
       <div class="row">
         <div><div class="label">Średnia prędkość</div><div class="big" id="liftV">—<small>m/s</small></div></div>
@@ -92,6 +125,11 @@
         <div class="metric"><div class="k">Szczyt</div><div class="v" id="liftPeak">—</div></div>
         <div class="metric"><div class="k">Zakres</div><div class="v" id="liftRom">—</div></div>
         <div class="metric"><div class="k">Spadek</div><div class="v" id="liftLoss">—</div></div>
+      </div>
+      <div class="metrics second">
+        <div class="metric"><div class="k">Tempo d-p-g</div><div class="v" id="liftTempo">—</div></div>
+        <div class="metric"><div class="k">TUT powt.</div><div class="v" id="liftTut">—</div></div>
+        <div class="metric"><div class="k">TUT seria</div><div class="v" id="liftTutSet">—</div></div>
       </div>
     </div>
     <div class="panel"><h2>Prędkość na powtórzenie (m/s)</h2><div class="bars" id="liftBars"><div class="empty">Czekam na powtórzenia</div></div></div>
@@ -110,12 +148,31 @@
         <div class="metric"><div class="k">Średnia</div><div class="v" id="jumpAvg">—</div></div>
       </div>
     </div>
+    <div class="panel ready" id="readyPanel">
+      <h2>Test gotowości (3 × CMJ)</h2>
+      <div id="readyIdle">
+        <p>Przed treningiem: urządzenie na kostce, ręce na biodrach, 3 skoki z zamachem nóg w dół (CMJ) na maksa, 10–15 s przerwy między skokami. Aplikacja porówna średnią z Twoimi poprzednimi testami.</p>
+        <button class="btn1" id="readyStartBtn">Start testu</button>
+        <div id="readyLast"></div>
+      </div>
+      <div id="readyRun" class="hidden">
+        <p id="readyRunText">Skacz! Skok 1 z 3</p>
+        <div class="jl" id="readyJumps"></div>
+        <button class="btn2" id="readyCancelBtn" style="width:100%">Anuluj test</button>
+      </div>
+      <div id="readyDone" class="hidden">
+        <div id="readyVerdict"></div>
+        <div class="jl" id="readyDoneJumps"></div>
+        <button class="btn2" id="readyOkBtn" style="width:100%">OK</button>
+      </div>
+    </div>
     <div class="panel"><h2>Wysokość na skok (cm)</h2><div class="bars" id="jumpBars"><div class="empty">Czekam na skoki</div></div></div>
   </div>
 
   <div class="controls">
-    <select id="exerciseSelect"></select>
-    <button id="resetBtn">Nowa seria</button>
+    <select id="jumpExerciseSelect" class="hidden"></select>
+    <button id="resetBtn" style="flex:1">Nowa seria</button>
+    <button class="btn2" id="calBtn">Kalibracja</button>
   </div>
   <button id="saveSetBtn" disabled>Zapisz serię do historii</button>
 
@@ -128,16 +185,33 @@ const DATA_CHAR_UUID = "19b10001-e8f2-537e-4f6c-d104768a1214";
 const CONTROL_CHAR_UUID = "19b10002-e8f2-537e-4f6c-d104768a1214";
 const REP_CHAR_UUID = "19b10003-e8f2-537e-4f6c-d104768a1214";
 
-const EXERCISES = {
-  lift: ['Przysiad', 'Wyciskanie na ławce', 'Martwy ciąg', 'Zarzut', 'Inne'],
-  jump: ['Skok z zamachem (CMJ)', 'Skok bez zamachu (SJ)', 'Inne'],
-};
+// start: GORA = powtorzenie zaczyna sie od zejscia w dol (sztanga ze stojaka),
+//        DOL  = od ruchu w gore (ciezar lezy na dole)
+const LIFT_EXERCISES = [
+  { name: 'Przysiad', start: 'GORA' },
+  { name: 'Wyciskanie na ławce', start: 'GORA' },
+  { name: 'Martwy ciąg', start: 'DOL' },
+  { name: 'Zarzut', start: 'DOL' },
+  { name: 'Wyciąg / maszyna (stos)', start: 'DOL' },
+  { name: 'Inne – start z góry', start: 'GORA' },
+  { name: 'Inne – start z dołu', start: 'DOL' },
+];
+const JUMP_EXERCISES = ['Skok z zamachem (CMJ)', 'Skok bez zamachu (SJ)', 'Inne'];
+
+// Test gotowosci: progi zmiany wzgledem Twojej sredniej (punkt wyjscia,
+// do dostrojenia po kilku tygodniach testow)
+const READY_JUMPS = 3;        // ile skokow w tescie
+const READY_MIN_TESTS = 3;    // ile wczesniejszych testow potrzeba do porownania
+const READY_BASELINE_N = 10;  // srednia z ostatnich N testow
 
 let device = null, dataChar = null, controlChar = null, repChar = null;
 let mode = 'lift';
-let liftReps = [];   // {rep, mean, peak, rom, durMs}
+let liftReps = [];   // {rep, mean, peak, rom, durMs, eccMs, pauseMs}
 let jumps = [];      // {n, cm, flightMs}
 let wakeLock = null;
+let audioCtx = null;
+let deviceStart = null;          // START:GORA/DOL zgloszone przez urzadzenie
+let ready = null;                // test gotowosci w toku: {jumps: []}
 const dbPromise = openDB();
 const $ = id => document.getElementById(id);
 
@@ -148,10 +222,69 @@ function setMode(m){
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.mode === m));
   $('liftView').classList.toggle('hidden', m !== 'lift');
   $('jumpView').classList.toggle('hidden', m !== 'jump');
-  $('exerciseSelect').innerHTML = EXERCISES[m].map(e => `<option>${e}</option>`).join('');
+  $('jumpExerciseSelect').classList.toggle('hidden', m !== 'jump');
+  $('calBtn').classList.toggle('hidden', m !== 'lift');
   updateSaveBtn();
 }
-document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => setMode(t.dataset.mode)));
+// klikniecie zakladki przelacza tez tryb na urzadzeniu
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+  setMode(t.dataset.mode);
+  sendCmd(t.dataset.mode.toUpperCase());
+}));
+
+$('exerciseSelect').innerHTML = LIFT_EXERCISES.map((e, i) => `<option value="${i}">${e.name}</option>`).join('');
+$('jumpExerciseSelect').innerHTML = JUMP_EXERCISES.map(e => `<option>${e}</option>`).join('');
+$('exerciseSelect').value = localStorage.getItem('liftup-exercise') || '0';
+$('holdSelect').value = localStorage.getItem('liftup-hold') || '4';
+function currentLift(){ return LIFT_EXERCISES[+$('exerciseSelect').value] || LIFT_EXERCISES[0]; }
+function exerciseName(){ return mode === 'lift' ? currentLift().name : $('jumpExerciseSelect').value; }
+
+// Ustawienia startu serii -> urzadzenie
+async function sendSetSettings(){
+  await sendCmd('START:' + currentLift().start);
+  await sendCmd('HOLD:' + $('holdSelect').value);
+}
+$('exerciseSelect').addEventListener('change', () => {
+  localStorage.setItem('liftup-exercise', $('exerciseSelect').value);
+  sendSetSettings();
+});
+$('holdSelect').addEventListener('change', () => {
+  localStorage.setItem('liftup-hold', $('holdSelect').value);
+  sendSetSettings();
+});
+
+// ---------- Start serii (baner) ----------
+function showSetBanner(state){
+  const b = $('setBanner');
+  if (!state){ b.className = 'setbanner hidden'; return; }
+  const hold = $('holdSelect').value;
+  const fromTop = (deviceStart || currentLift().start) === 'GORA';
+  if (state === 'wait'){
+    b.className = 'setbanner wait';
+    $('setBannerT').textContent = 'USTAW SIĘ';
+    $('setBannerS').textContent = fromTop
+      ? `Zdejmij sztangę ze stojaka i stój spokojnie ${hold} s. Usłyszysz sygnał.`
+      : `Stań w pozycji startowej i stój spokojnie ${hold} s. Usłyszysz sygnał.`;
+  } else {
+    b.className = 'setbanner go';
+    $('setBannerT').textContent = 'GOTOWE';
+    $('setBannerS').textContent = 'Zaczynaj powtórzenia';
+  }
+}
+function beep(){
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = 1600; o.connect(g); g.connect(audioCtx.destination);
+    const t = audioCtx.currentTime;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.4, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+    o.start(t); o.stop(t + 0.3);
+  } catch (e) {}
+  if (navigator.vibrate) navigator.vibrate(200);
+}
+function fmtS(ms){ return (ms / 1000).toFixed(1); }
 
 function zone(v){ return v >= 0.8 ? 'fast' : v >= 0.4 ? 'mid' : 'slow'; }
 function cssVar(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
@@ -171,7 +304,7 @@ function renderLift(){
   $('liftCount').textContent = liftReps.length ? liftReps[liftReps.length-1].rep : 0;
   if (!liftReps.length){
     $('liftV').innerHTML = '—<small>m/s</small>'; $('liftV').className = 'big';
-    ['liftPeak','liftRom','liftLoss'].forEach(id => { $(id).textContent = '—'; $(id).className = 'v'; });
+    ['liftPeak','liftRom','liftLoss','liftTempo','liftTut','liftTutSet'].forEach(id => { $(id).textContent = '—'; $(id).className = 'v'; });
   } else {
     const r = liftReps[liftReps.length-1];
     const best = Math.max(...liftReps.map(x => x.mean));
@@ -182,11 +315,21 @@ function renderLift(){
     $('liftRom').textContent = r.rom != null ? Math.round(r.rom * 100) + ' cm' : '—';
     $('liftLoss').textContent = Math.round(loss) + '%';
     $('liftLoss').className = 'v ' + (loss >= 20 ? 'slow' : '');
+    // tempo: faza w dol - pauza - faza w gore; TUT = suma
+    if (r.eccMs != null){
+      $('liftTempo').textContent = r.eccMs > 0 ? `${fmtS(r.eccMs)}-${fmtS(r.pauseMs)}-${fmtS(r.durMs)}` : `–-–-${fmtS(r.durMs)}`;
+      $('liftTut').textContent = fmtS(tut(r)) + ' s';
+      $('liftTutSet').textContent = fmtS(liftReps.reduce((a, x) => a + tut(x), 0)) + ' s';
+    } else {
+      ['liftTempo','liftTut','liftTutSet'].forEach(id => $(id).textContent = '—');
+    }
   }
   renderBars($('liftBars'), liftReps.map(r => ({n: r.rep, value: r.mean})), 1.4,
              it => cssVar('--zone-' + zone(it.value)), v => v.toFixed(2));
   updateSaveBtn();
 }
+
+function tut(r){ return (r.eccMs || 0) + (r.pauseMs || 0) + (r.durMs || 0); }
 
 function renderJump(){
   $('jumpCount').textContent = jumps.length ? jumps[jumps.length-1].n : 0;
@@ -215,6 +358,8 @@ function updateSaveBtn(){
 // ---------- Bluetooth ----------
 $('connectBtn').addEventListener('click', async () => {
   if (device && device.gatt.connected){ device.gatt.disconnect(); return; }
+  // dzwiek "gotowe" mozna wlaczyc tylko po kliknieciu - robimy to teraz
+  try { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {}
   try {
     device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE_UUID] }] });
     device.addEventListener('gattserverdisconnected', onDisconnected);
@@ -233,7 +378,8 @@ $('connectBtn').addEventListener('click', async () => {
     setStatus(true, 'Połączono: ' + device.name);
     $('connectBtn').textContent = 'Rozłącz';
     $('connectBtn').classList.add('connected');
-    await sendCmd('MODE');   // urzadzenie odpowie, ktory tryb ma na ekranie
+    await sendSetSettings();  // cwiczenie (start z gory/dolu) i czas na ustawienie sie
+    await sendCmd('MODE');    // urzadzenie odpowie, ktory tryb ma na ekranie
     keepScreenOn();
   } catch (err) {
     console.error(err);
@@ -253,12 +399,15 @@ async function sendCmd(cmd){
   try { await controlChar.writeValue(new TextEncoder().encode(cmd)); } catch (e) { console.error(e); }
 }
 
-// Paczka 12 B: numer, srednia mm/s, szczyt mm/s, zakres mm, czas ms, wersja, flagi
+// Paczka 12 B: numer, srednia mm/s, szczyt mm/s, zakres mm, czas fazy w gore ms,
+// wersja, flagi. Od wersji 3 (16 B): + czas fazy w dol ms, pauza na dole ms.
 function onRepBinary(dv){
   if (dv.byteLength < 12) return;
   const rep = dv.getUint16(0, true);
   const r = { rep, mean: dv.getUint16(2, true) / 1000, peak: dv.getUint16(4, true) / 1000,
               rom: dv.getUint16(6, true) / 1000, durMs: dv.getUint16(8, true) };
+  if (dv.byteLength >= 16){ r.eccMs = dv.getUint16(12, true); r.pauseMs = dv.getUint16(14, true); }
+  showSetBanner(null);
   const i = liftReps.findIndex(x => x.rep === rep);
   if (i >= 0) liftReps[i] = r; else liftReps.push(r);
   if (mode !== 'lift') setMode('lift');
@@ -274,13 +423,25 @@ function onText(msg){
     return;
   }
   if (msg === 'CALIBRATING'){ setStatus(true, 'Kalibracja... (połóż urządzenie)'); return; }
+  if (msg === 'SET:WAIT'){ if (mode === 'lift') showSetBanner('wait'); return; }
+  if (msg === 'SET:GO'){ if (mode === 'lift'){ showSetBanner('go'); beep(); } return; }
+  if ((m = msg.match(/^START:(GORA|DOL)/))){
+    deviceStart = m[1];
+    if ($('setBanner').classList.contains('wait')) showSetBanner('wait');
+    return;
+  }
+  if (msg.startsWith('HOLD:')) return;
   if (msg === 'READY' || msg === 'JUMP_READY' || msg === 'RESET_OK'){
     setStatus(true, 'Gotowe: ' + (device ? device.name : ''));
     return;
   }
   if ((m = msg.match(/^JUMP:(\d+),H:([\d.]+),T:(\d+)/))){
     const n = +m[1];
-    if (!jumps.some(j => j.n === n)) jumps.push({ n, cm: +m[2], flightMs: +m[3] });
+    if (!jumps.some(j => j.n === n)){
+      const j = { n, cm: +m[2], flightMs: +m[3] };
+      jumps.push(j);
+      if (ready) onReadyJump(j);
+    }
     if (mode !== 'jump') setMode('jump');
     renderJump();
     return;
@@ -290,6 +451,7 @@ function onText(msg){
     // gdy przyszla paczka binarna, ma wiecej danych - tekst tylko jako zapas
     if (!liftReps.some(r => r.rep === rep))
       liftReps.push({ rep, mean: Math.abs(+m[2]), peak: null, rom: null, durMs: +m[3] });
+    showSetBanner(null);
     if (mode !== 'lift') setMode('lift');
     renderLift();
   }
@@ -308,11 +470,13 @@ function clearSet(){
   if (mode === 'lift'){ liftReps = []; renderLift(); } else { jumps = []; renderJump(); }
 }
 $('resetBtn').addEventListener('click', async () => { clearSet(); await sendCmd('RESET'); });
+// Kalibracja: urzadzenie musi lezec nieruchomo ok. 1 s (np. sztanga na stojaku)
+$('calBtn').addEventListener('click', () => sendCmd('CAL'));
 
 $('saveSetBtn').addEventListener('click', async () => {
   const items = mode === 'lift' ? liftReps : jumps;
   if (!items.length) return;
-  await saveSet({ type: mode, exercise: $('exerciseSelect').value, timestamp: Date.now(),
+  await saveSet({ type: mode, exercise: exerciseName(), timestamp: Date.now(),
                   reps: mode === 'lift' ? liftReps : undefined, jumps: mode === 'jump' ? jumps : undefined });
   clearSet();
   await sendCmd('RESET');
@@ -350,17 +514,109 @@ async function renderHistory(){
     const d = new Date(s.timestamp);
     const date = d.toLocaleDateString('pl-PL') + ' ' + d.toLocaleTimeString('pl-PL', {hour:'2-digit', minute:'2-digit'});
     let right;
-    if (s.type === 'jump'){
+    if (s.type === 'readiness'){
+      const d = s.diffPct != null ? ` · ${s.diffPct >= 0 ? '+' : ''}${s.diffPct.toFixed(0)}%` : '';
+      right = `śr. <b>${s.avgCm.toFixed(1)} cm</b>${d}`;
+    } else if (s.type === 'jump'){
       const best = Math.max(...s.jumps.map(j => j.cm));
       right = `<b>${s.jumps.length}</b> skoków · max ${best.toFixed(1)} cm`;
     } else {
       const reps = s.reps || [];
       const v = x => x.mean != null ? x.mean : x.velocity;   // stare zapisy mialy 'velocity'
       const avg = reps.reduce((a, r) => a + v(r), 0) / (reps.length || 1);
-      right = `<b>${reps.length}</b> powt. · śr. ${avg.toFixed(2)} m/s`;
+      const t = reps.reduce((a, r) => a + tut(r), 0);
+      const tTxt = reps.some(r => r.eccMs != null) ? ` · TUT ${fmtS(t)} s` : '';
+      right = `<b>${reps.length}</b> powt. · śr. ${avg.toFixed(2)} m/s${tTxt}`;
     }
     return `<div class="history-item"><div><div class="ex">${s.exercise}</div><div class="date">${date}</div></div><div class="right">${right}</div></div>`;
   }).join('');
+}
+
+// ---------- Test gotowosci (3 x CMJ) ----------
+async function getSets(){
+  const db = await dbPromise;
+  return new Promise((resolve, reject) => {
+    const req = db.transaction('sets', 'readonly').objectStore('sets').getAll();
+    req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error);
+  });
+}
+// Srednia i odchylenie z ostatnich testow (bez dzisiejszego)
+async function readinessBaseline(){
+  const tests = (await getSets()).filter(s => s.type === 'readiness')
+                                 .sort((a, b) => a.timestamp - b.timestamp).slice(-READY_BASELINE_N);
+  if (!tests.length) return { count: 0 };
+  const v = tests.map(t => t.avgCm);
+  const mean = v.reduce((a, x) => a + x, 0) / v.length;
+  const sd = Math.sqrt(v.reduce((a, x) => a + (x - mean) ** 2, 0) / v.length);
+  return { count: tests.length, mean, sd };
+}
+// Ocena: zmiana w % wzgledem Twojej sredniej
+function readinessVerdict(diff){
+  if (diff >= 5)   return { cls: 'v-top', t: 'ŚWIETNA FORMA', s: 'Wyraźnie lepiej niż zwykle. Dobry dzień na ciężki trening.' };
+  if (diff > -5)   return { cls: 'v-ok',  t: 'ŚWIEŻY',        s: 'W Twojej normie. Trenuj zgodnie z planem.' };
+  if (diff > -10)  return { cls: 'v-mid', t: 'LEKKO ZMĘCZONY', s: 'Trochę poniżej normy. Rozgrzej się dłużej, pilnuj spadku prędkości w seriach.' };
+  return             { cls: 'v-bad', t: 'ZMĘCZONY',      s: 'Wyraźnie poniżej normy. Rozważ lżejszy trening lub mniej serii.' };
+}
+function renderReadyJumps(el, list){
+  let h = '';
+  for (let i = 0; i < READY_JUMPS; i++)
+    h += list[i] ? `<div>${list[i].cm.toFixed(1)}</div>` : `<div class="todo">skok ${i + 1}</div>`;
+  el.innerHTML = h;
+}
+function showReady(view){
+  ['readyIdle', 'readyRun', 'readyDone'].forEach(id => $(id).classList.toggle('hidden', id !== view));
+}
+async function renderReadyLast(){
+  const b = await readinessBaseline();
+  $('readyLast').innerHTML = b.count
+    ? `<p style="margin:12px 0 0">Twoja średnia z ${b.count} ${b.count === 1 ? 'testu' : 'testów'}: <b style="color:var(--text)">${b.mean.toFixed(1)} cm</b>` +
+      (b.count < READY_MIN_TESTS ? ` · porównanie od ${READY_MIN_TESTS}. testu` : '') + '</p>'
+    : '';
+}
+$('readyStartBtn').addEventListener('click', async () => {
+  if (!device || !device.gatt.connected){ setStatus(false, 'Najpierw połącz urządzenie'); return; }
+  ready = { jumps: [] };
+  setMode('jump');
+  await sendCmd('JUMP');
+  jumps = []; renderJump();
+  await sendCmd('RESET');
+  renderReadyJumps($('readyJumps'), []);
+  $('readyRunText').textContent = `Skacz! Skok 1 z ${READY_JUMPS}`;
+  showReady('readyRun');
+});
+$('readyCancelBtn').addEventListener('click', () => { ready = null; showReady('readyIdle'); });
+$('readyOkBtn').addEventListener('click', () => { showReady('readyIdle'); renderReadyLast(); });
+
+async function onReadyJump(j){
+  ready.jumps.push(j);
+  renderReadyJumps($('readyJumps'), ready.jumps);
+  if (ready.jumps.length < READY_JUMPS){
+    $('readyRunText').textContent = `Dobrze. Odpocznij 10–15 s. Skok ${ready.jumps.length + 1} z ${READY_JUMPS}`;
+    return;
+  }
+  const list = ready.jumps;
+  ready = null;
+  const avg = list.reduce((a, x) => a + x.cm, 0) / list.length;
+  const best = Math.max(...list.map(x => x.cm));
+  const base = await readinessBaseline();
+  let html, diff = null;
+  if (base.count >= READY_MIN_TESTS){
+    diff = (avg - base.mean) / base.mean * 100;
+    const v = readinessVerdict(diff);
+    html = `<div class="verdict ${v.cls}"><div class="t">${v.t}</div>` +
+           `<div class="s">Dziś ${avg.toFixed(1)} cm · Twoja średnia ${base.mean.toFixed(1)} cm · ${diff >= 0 ? '+' : ''}${diff.toFixed(1)}%</div>` +
+           `<div class="s">${v.s}</div></div>`;
+  } else {
+    html = `<div class="verdict v-info"><div class="t">${avg.toFixed(1)} cm</div>` +
+           `<div class="s">Test ${base.count + 1} z ${READY_MIN_TESTS} potrzebnych do porównania. Rób go zawsze tak samo, przed treningiem.</div></div>`;
+  }
+  $('readyVerdict').innerHTML = html;
+  renderReadyJumps($('readyDoneJumps'), list);
+  showReady('readyDone');
+  await saveSet({ type: 'readiness', exercise: 'Test gotowości (CMJ)', timestamp: Date.now(),
+                  jumps: list, avgCm: avg, bestCm: best,
+                  baseCm: base.count ? base.mean : null, diffPct: diff });
+  renderHistory();
 }
 
 // ---------- Start ----------
@@ -368,6 +624,7 @@ setMode('lift');
 renderLift();
 renderJump();
 renderHistory();
+renderReadyLast();
 if (!navigator.bluetooth){
   setStatus(false, 'Ta przeglądarka nie obsługuje Bluetooth. Użyj Chrome na Androidzie.');
   $('connectBtn').disabled = true;

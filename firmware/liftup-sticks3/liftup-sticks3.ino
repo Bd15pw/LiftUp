@@ -798,7 +798,7 @@ void drawTopBar(const char *title) {
   canvas.drawString(title, 4, 2, &fonts::Font2);
   // Bluetooth
   canvas.setTextDatum(top_right);
-  canvas.setTextColor(bleConnected ? COL_PINK_L : COL_DIM);
+  canvas.setTextColor(bleConnected ? COL_GREEN : COL_DIM);   // polaczony = zielony
   canvas.drawString(bleConnected ? "BT ok" : "BT --", 190, 2, &fonts::Font2);
   // Bateria
   char b[8];

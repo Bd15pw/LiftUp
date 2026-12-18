@@ -1,7 +1,11 @@
-// LIFT UP - firmware dla M5StickS3 (wersja 4.0-sticks3)
+// LIFT UP - firmware dla M5StickS3 (wersja 4.1-sticks3)
 //
 // Co robi ta wersja:
-//  - menu na ekranie: LIFT / JUMP / RSI (RSI na razie "wkrotce"),
+//  - od 4.1: ekran startowy MODULY (lista modulow urzadzenia, na razie
+//    jeden: LIFT UP; kolejne dopisuje sie w tablicy MODULES) + pozycja
+//    WYLACZ (wylaczenie z menu, z potwierdzeniem); kolory jak flagIQ.lab,
+//  - modul LIFT UP ma swoje menu: LIFT / JUMP / RSI (RSI na razie "wkrotce")
+//    i pozycje "< MODULY" (powrot do ekranu startowego),
 //  - tryb LIFT: pomiar predkosci ciezaru (ten sam algorytm co na XIAO,
 //    pliki imu_fusion.h, rep_detector.h, lift_pipeline.h): srednia i szczytowa predkosc
 //    fazy w gore, zakres ruchu, licznik powtorzen, spadek predkosci w serii,
@@ -23,7 +27,8 @@
 //    * nagrywanie surowych danych w pamieci (komenda DUMP przez USB).
 //
 // Przyciski (A = KEY1, B = KEY2):
-//   MENU:  B = nastepna pozycja, A = wybierz
+//   MODULY i MENU LIFT UP: B = nastepna pozycja, A = wybierz
+//   WYLACZ: A = tak, wylacz / B = anuluj
 //   LIFT:  A = nowa seria (licznik od zera, czeka na ustawienie sie)
 //          A przytrzymaj 1 s = kalibracja (urzadzenie musi lezec nieruchomo)
 //          B = powrot do menu
@@ -31,7 +36,8 @@
 //          (martwy ciag, wyciag, zarzut); zapamietywane po wylaczeniu
 //   JUMP:  A = nowa seria, B = powrot do menu
 //          B przytrzymaj 1 s = urzadzenie na PASIE / na KOSTCE (zapamietywane)
-//   Przycisk zasilania (bok): 1x = wlacz / restart, 2x szybko = wylacz.
+//   Przycisk zasilania (bok): 1x = wlacz / restart, 2x szybko = wylacz
+//   (od 4.1 mozna tez wylaczyc z menu: MODULY -> WYLACZ).
 //
 // Komendy (Serial Monitor 115200, "New Line", albo BLE 19B10002):
 //   DEBUG, RAW, STOP, RESET, CAL, INFO - jak w wersji dla XIAO,
@@ -54,11 +60,12 @@
 #include <BLEServer.h>
 #include <BLE2902.h>
 #include <Preferences.h>
+#include <esp_sleep.h>
 #include "lift_pipeline.h"
 #include "jump_detector.h"
 #include "raw_recorder.h"
 
-const char *FW_VERSION = "4.0-sticks3";
+const char *FW_VERSION = "4.1-sticks3";
 // 3 = start serii po ustawieniu sie + tempo
 // 4 = poprawka: wolny ruch nie jest brany za bezruch, wynik zaraz po powtorzeniu
 const uint8_t ALGO_VERSION = 4;
@@ -148,10 +155,31 @@ int serialCmdLen = 0;
 // ---------------------------------------------------------------------------
 // Ekran
 // ---------------------------------------------------------------------------
-enum Screen { SCR_MENU, SCR_LIFT, SCR_JUMP, SCR_SOON };
-Screen screen = SCR_MENU;
-const char *MENU_ITEMS[] = {"LIFT", "JUMP", "RSI"};
-const int MENU_COUNT = 3;
+// SCR_HOME = ekran startowy z lista modulow, SCR_MENU = menu modulu LIFT UP,
+// SCR_POWEROFF = pytanie "wylaczyc?".
+enum Screen { SCR_HOME, SCR_MENU, SCR_LIFT, SCR_JUMP, SCR_SOON, SCR_POWEROFF };
+Screen screen = SCR_HOME;
+
+// Moduly urzadzenia. Nowy modul = nowa linia w tej tablicy + funkcja,
+// ktora go uruchamia (jak openLiftUp). Pozycja WYLACZ jest zawsze ostatnia
+// i nie trzeba jej tu dopisywac.
+struct Module {
+  const char *name;     // napis na przycisku
+  const char *info;     // krotki opis pod spodem (na ekranie MODULY)
+  void (*open)();       // co zrobic po wybraniu
+};
+void openLiftUp();
+const Module MODULES[] = {
+  {"LIFT UP", "sztanga / skok", openLiftUp},
+};
+const int MODULE_COUNT = sizeof(MODULES) / sizeof(MODULES[0]);
+const int HOME_COUNT = MODULE_COUNT + 1;   // + WYLACZ
+int homeIndex = 0;
+
+// Menu modulu LIFT UP (ostatnia pozycja = powrot do listy modulow)
+const char *MENU_ITEMS[] = {"LIFT", "JUMP", "RSI", "< MODULY"};
+const int MENU_COUNT = 4;
+const int MENU_BACK = 3;
 int menuIndex = 0;
 int soonIndex = 1;
 
@@ -165,9 +193,19 @@ int bandY = -1;              // -1 = nic do wyslania
 int batteryPct = -1;
 unsigned long lastBatteryMs = 0;
 
-const uint16_t COL_BG = 0x0000;
-const uint16_t COL_TEXT = 0xFFFF;
-const uint16_t COL_DIM = 0x7BEF;
+// Kolory jak w grafikach flagIQ.lab (RGB565 = format kolorow ekranu).
+// Zeby zmienic kolor: wpisz "#RRGGBB to RGB565" w wyszukiwarke albo popros
+// mnie - wystarczy podmienic liczby ponizej.
+const uint16_t COL_BG = 0x0862;      // #0E0E12 prawie czarne tlo
+const uint16_t COL_CARD = 0x18C4;    // #1A1A22 tlo przyciskow
+const uint16_t COL_LINE = 0x2946;    // #2A2A35 linie, ramki
+const uint16_t COL_PINK = 0xF8F1;    // #FF1F8E glowny roz (zaznaczenie)
+const uint16_t COL_PINK_L = 0xFB78;  // #FF6EC7 jasny roz (akcenty)
+const uint16_t COL_PINK_D = 0x38A6;  // #3C1630 ciemny roz (tlo ostrzezen)
+const uint16_t COL_TEXT = 0xFFFF;    // bialy
+const uint16_t COL_DIM = 0x8C53;     // #8A8A99 szary tekst pomocniczy
+// Strefy predkosci zostaja niebieski / bursztynowy / czerwony - to
+// informacja (szybko / srednio / wolno), nie ozdoba.
 const uint16_t COL_BLUE = 0x2D7F;    // >= 0.8 m/s
 const uint16_t COL_AMBER = 0xFD20;   // >= 0.4 m/s
 const uint16_t COL_RED = 0xF8A2;     // < 0.4 m/s
@@ -347,6 +385,7 @@ void calibrate() {
 
 // Aplikacja na telefonie przelacza widok wg tego komunikatu.
 void sendMode() {
+  // ekran MODULY i pytanie o wylaczenie aplikacja widzi jako MENU
   sendText(screen == SCR_LIFT ? "MODE:LIFT" : screen == SCR_JUMP ? "MODE:JUMP" : "MODE:MENU");
 }
 
@@ -405,6 +444,44 @@ void goLift() {
   reps.abortSegment();
 }
 
+// Modul LIFT UP: wejscie do jego menu (LIFT / JUMP / RSI)
+void openLiftUp() {
+  screen = SCR_MENU;
+  menuIndex = 0;
+  screenDirty = true;
+}
+
+// Wylaczenie urzadzenia z menu. M5.Power.powerOff() odcina zasilanie przez
+// uklad zasilania sticka. Wlaczenie: boczny przycisk zasilania.
+void powerOffNow() {
+  sendStatus("POWER_OFF");
+  M5.Speaker.tone(1200, 80);
+  delay(120);
+  M5.Speaker.tone(800, 120);
+  prefs.end();                          // ustawienia na pewno zapisane
+  M5.Display.fillScreen(COL_BG);
+  M5.Display.setTextDatum(middle_center);
+  M5.Display.setTextColor(COL_PINK, COL_BG);
+  M5.Display.drawString("LIFT UP", 120, 52, &fonts::Font4);
+  M5.Display.setTextColor(COL_DIM, COL_BG);
+  M5.Display.drawString("Wylaczam...", 120, 88, &fonts::Font2);
+  delay(800);
+  M5.Display.setBrightness(0);
+  M5.Power.powerOff();
+  // Gdyby uklad zasilania nie wylaczyl (np. podlaczone USB): powiedz co
+  // zrobic i usnij gleboko - obudzi go boczny przycisk zasilania.
+  delay(500);
+  M5.Display.setBrightness(90);
+  M5.Display.fillScreen(COL_BG);
+  M5.Display.setTextColor(COL_TEXT, COL_BG);
+  M5.Display.drawString("Odlacz USB albo", 120, 55, &fonts::Font2);
+  M5.Display.drawString("2x boczny przycisk", 120, 78, &fonts::Font2);
+  delay(3000);
+  M5.Display.setBrightness(0);
+  M5.Display.sleep();
+  esp_deep_sleep_start();
+}
+
 void goJump() {
   screen = SCR_JUMP;
   rec.mode = liftup::REC_MODE_JUMP;
@@ -446,13 +523,35 @@ void handleButtons() {
 
 void handleButtonsScreen() {
   switch (screen) {
+    case SCR_HOME:
+      if (M5.BtnB.wasClicked()) {
+        homeIndex = (homeIndex + 1) % HOME_COUNT;
+        screenDirty = true;
+      }
+      if (M5.BtnA.wasClicked()) {
+        if (homeIndex < MODULE_COUNT) MODULES[homeIndex].open();
+        else screen = SCR_POWEROFF;
+        screenDirty = true;
+      }
+      break;
+
+    case SCR_POWEROFF:
+      if (M5.BtnA.wasClicked()) powerOffNow();
+      if (M5.BtnB.wasClicked()) {
+        screen = SCR_HOME;
+        screenDirty = true;
+      }
+      break;
+
     case SCR_MENU:
       if (M5.BtnB.wasClicked()) {
         menuIndex = (menuIndex + 1) % MENU_COUNT;
         screenDirty = true;
       }
       if (M5.BtnA.wasClicked()) {
-        if (menuIndex == 0) {
+        if (menuIndex == MENU_BACK) {
+          screen = SCR_HOME;
+        } else if (menuIndex == 0) {
           goLift();
         } else if (menuIndex == 1) {
           goJump();
@@ -699,7 +798,7 @@ void drawTopBar(const char *title) {
   canvas.drawString(title, 4, 2, &fonts::Font2);
   // Bluetooth
   canvas.setTextDatum(top_right);
-  canvas.setTextColor(bleConnected ? COL_BLUE : COL_DIM);
+  canvas.setTextColor(bleConnected ? COL_PINK_L : COL_DIM);
   canvas.drawString(bleConnected ? "BT ok" : "BT --", 190, 2, &fonts::Font2);
   // Bateria
   char b[8];
@@ -707,23 +806,86 @@ void drawTopBar(const char *title) {
   else snprintf(b, sizeof(b), "--%%");
   canvas.setTextColor(batteryPct >= 0 && batteryPct < 20 ? COL_RED : COL_DIM);
   canvas.drawString(b, 236, 2, &fonts::Font2);
-  canvas.drawFastHLine(0, 19, canvas.width(), 0x2945);
+  canvas.drawFastHLine(0, 19, canvas.width(), COL_LINE);
+}
+
+// Jeden przycisk menu (zaokraglony). Zaznaczony = rozowy z bialym napisem.
+void drawMenuButton(int y, int h, const char *label, bool sel, bool small) {
+  if (sel) canvas.fillRoundRect(14, y, 212, h, h / 2, COL_PINK);
+  else {
+    canvas.fillRoundRect(14, y, 212, h, h / 2, COL_CARD);
+    canvas.drawRoundRect(14, y, 212, h, h / 2, COL_LINE);
+  }
+  canvas.setTextDatum(middle_center);
+  canvas.setTextColor(sel ? COL_TEXT : (small ? COL_DIM : COL_TEXT));
+  canvas.drawString(label, 120, y + h / 2 + 1, small ? &fonts::Font2 : &fonts::Font4);
+}
+
+// Lista przewijana: widac 'visible' pozycji, zaznaczona zawsze na ekranie.
+int listFirst(int index, int count, int visible) {
+  int first = index - visible + 1;
+  if (first < 0) first = 0;
+  if (first > count - visible) first = count - visible;
+  return first < 0 ? 0 : first;
+}
+
+void drawHints() {
+  canvas.setTextDatum(bottom_center);
+  canvas.setTextColor(COL_DIM);
+  canvas.drawString("B: dalej    A: wybierz", 120, 134, &fonts::Font2);
+}
+
+// Ekran startowy: moduly + WYLACZ
+void drawHome() {
+  drawTopBar("MODULY");
+  const int VISIBLE = 3;
+  int first = listFirst(homeIndex, HOME_COUNT, VISIBLE);
+  for (int k = 0; k < VISIBLE && first + k < HOME_COUNT; k++) {
+    int i = first + k;
+    int y = 25 + k * 31;
+    bool sel = (i == homeIndex);
+    if (i < MODULE_COUNT) {
+      drawMenuButton(y, 28, MODULES[i].name, sel, false);
+    } else {
+      drawMenuButton(y + 3, 22, "WYLACZ", sel, true);
+    }
+  }
+  // opis zaznaczonego modulu
+  if (homeIndex < MODULE_COUNT) {
+    canvas.setTextDatum(bottom_center);
+    canvas.setTextColor(COL_PINK_L);
+    canvas.drawString(MODULES[homeIndex].info, 120, 116, &fonts::Font2);
+  }
+  drawHints();
 }
 
 void drawMenu() {
   drawTopBar("LIFT UP");
-  for (int i = 0; i < MENU_COUNT; i++) {
-    int y = 26 + i * 30;
-    bool sel = (i == menuIndex);
-    if (sel) canvas.fillRoundRect(20, y, 200, 27, 6, COL_BLUE);
-    else canvas.drawRoundRect(20, y, 200, 27, 6, 0x4208);
-    canvas.setTextDatum(middle_center);
-    canvas.setTextColor(sel ? COL_BG : COL_TEXT);
-    canvas.drawString(MENU_ITEMS[i], 120, y + 14, &fonts::Font4);
+  const int VISIBLE = 3;
+  int first = listFirst(menuIndex, MENU_COUNT, VISIBLE);
+  for (int k = 0; k < VISIBLE && first + k < MENU_COUNT; k++) {
+    int i = first + k;
+    bool back = (i == MENU_BACK);
+    drawMenuButton(25 + k * 31 + (back ? 3 : 0), back ? 22 : 28, MENU_ITEMS[i],
+                   i == menuIndex, back);
   }
-  canvas.setTextDatum(bottom_center);
+  drawHints();
+}
+
+void drawPowerOff() {
+  drawTopBar("WYLACZ");
+  canvas.fillRoundRect(14, 28, 212, 60, 10, COL_PINK_D);
+  canvas.setTextDatum(middle_center);
+  canvas.setTextColor(COL_TEXT);
+  canvas.drawString("Wylaczyc?", 120, 50, &fonts::Font4);
+  canvas.setTextColor(COL_PINK_L);
+  canvas.drawString("wlaczysz bocznym przyciskiem", 120, 76, &fonts::Font2);
+  canvas.fillRoundRect(14, 98, 103, 26, 13, COL_PINK);
+  canvas.drawRoundRect(123, 98, 103, 26, 13, COL_LINE);
+  canvas.setTextColor(COL_TEXT);
+  canvas.drawString("A: TAK", 65, 112, &fonts::Font2);
   canvas.setTextColor(COL_DIM);
-  canvas.drawString("B: dalej    A: wybierz", 120, 134, &fonts::Font2);
+  canvas.drawString("B: NIE", 174, 112, &fonts::Font2);
 }
 
 void drawSoon() {
@@ -829,7 +991,7 @@ void drawLift() {
 
   // Dol: slupki powtorzen (wyzszy = szybciej, skala do 1.4 m/s)
   const int top = 97, bottom = 134;
-  canvas.drawFastHLine(0, bottom, canvas.width(), 0x2945);
+  canvas.drawFastHLine(0, bottom, canvas.width(), COL_LINE);
   int w = canvas.width() / MAX_BARS;
   for (int i = 0; i < setVelCount; i++) {
     float v = setVel[i];
@@ -892,7 +1054,7 @@ void drawJump() {
   // slupki skokow (skala: najlepszy skok albo min. 60 cm)
   const int top = 97, bottom = 134;
   float scale = bestJump > 60 ? bestJump : 60;
-  canvas.drawFastHLine(0, bottom, canvas.width(), 0x2945);
+  canvas.drawFastHLine(0, bottom, canvas.width(), COL_LINE);
   int w = canvas.width() / MAX_BARS;
   for (int i = 0; i < setJumpCount; i++) {
     int h = (int)(setJump[i] / scale * (bottom - top));
@@ -922,7 +1084,9 @@ void updateScreen() {
     screenDirty = false;
     lastDrawMs = ms;
     canvas.fillScreen(COL_BG);
-    if (screen == SCR_MENU) drawMenu();
+    if (screen == SCR_HOME) drawHome();
+    else if (screen == SCR_POWEROFF) drawPowerOff();
+    else if (screen == SCR_MENU) drawMenu();
     else if (screen == SCR_LIFT) drawLift();
     else if (screen == SCR_JUMP) drawJump();
     else drawSoon();

@@ -102,6 +102,7 @@ Testy w ręku: dryf pojawiał się, gdy płytka była nawet lekko obracana (zmie
 | `tools/record_raw.py` | Nagrywanie trybu RAW z USB do CSV (pyserial); `--dump` pobiera nagranie z pamięci urządzenia (4.0+). |
 | `tools/test/replay.cpp` | Odtwarzanie nagrania DUMP tym samym kodem co na urządzeniu: `g++ -O2 -I firmware/liftup-sticks3 tools/test/replay.cpp -o /tmp/replay && /tmp/replay plik.csv [--dol] [--kostka] [--v]`. |
 | `tools/test/test_lift_sim.cpp`, `tools/test/test_jump_takeoff.cpp` | Symulacje 3D (szum, bias, skala, kołysanie): prędkość przy różnym tempie, wynik na żywo, skok z prędkości odbicia. |
+| `firmware/liftup-sticks3/mx_ratster.h`, `ratster_draw.h` | Moduł MX RATSTER (fw 4.2): po wyborze w MODULY zapis `boot=1` w Preferences i restart; po restarcie BLE startuje jako myszka HID „MX Ratster” (inny adres BT: `esp_base_mac_addr_set`, ostatni bajt XOR 0x5A), ruch ±2 px co 30–60 s. A = ON/OFF (`ratOn`), B = wyjście (restart). Opis: `docs/MX-RATSTER.md`, podgląd ekranu: `tools/test/preview_ratster.cpp` + `.py`. |
 | `tools/test/mock/check_build.py` | Kompilacja firmware StickS3 na PC z atrapami M5Unified/BLE (wykrywa błędy składni przed wgraniem). |
 | `docs/INSTALACJA.md` | Instalacja Arduino IDE od zera na macOS i testy na biurku. |
 | `app/vbt-tracker.html` | Aplikacja webowa (Web Bluetooth + Chart.js + IndexedDB). Pojedynczy plik. |

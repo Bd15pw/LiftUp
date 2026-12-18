@@ -8,7 +8,7 @@ struct BLEDescriptor {};
 struct BLECharacteristic {
   enum { PROPERTY_READ = 1, PROPERTY_WRITE = 2, PROPERTY_NOTIFY = 4, PROPERTY_WRITE_NR = 8 };
   void addDescriptor(BLEDescriptor *) {} void setCallbacks(BLECharacteristicCallbacks *) {}
-  void setValue(uint8_t *, size_t) {} void notify() {} std::string getValue() { return ""; }
+  void setValue(uint8_t *, size_t) {} void setValue(const char *) {} void notify() {} std::string getValue() { return ""; }
 };
 struct BLEUUID {};
 struct BLEService { BLEUUID getUUID() { return {}; } BLECharacteristic *createCharacteristic(const char *, uint32_t) { return new BLECharacteristic(); } void start() {} };

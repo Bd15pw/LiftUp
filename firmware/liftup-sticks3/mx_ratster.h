@@ -130,7 +130,9 @@ void setupHid() {
   step(3);
   hid = new BLEHIDDevice(server);
   mouseIn = hid->inputReport(1);
-  hid->manufacturer("Ratster");
+  // manufacturer() bez argumentu najpierw TWORZY pole "producent";
+  // samo manufacturer("...") wpisywalo do nieistniejacego pola -> restart.
+  hid->manufacturer()->setValue("Ratster");
   hid->pnp(0x02, 0x02E5, 0x0001, 0x0100);   // 0x02E5 = Espressif (producent chipu)
   hid->hidInfo(0x00, 0x01);
   hid->reportMap((uint8_t *)REPORT_MAP, sizeof(REPORT_MAP));

@@ -22,6 +22,20 @@
 // Wazne dla dokladnosci: laduj na prostych nogach, na palcach, tak jak sie
 // odbijasz. Ugiecie kolan przed dotknieciem ziemi wydluza lot i zawyza wynik
 // (tak samo jest na matach i fotokomorkach).
+//
+// Od wersji 4: druga metoda - PREDKOSC ODBICIA (klasa JumpTakeoff nizej).
+// Urzadzenie na pasie (biodro, blisko srodka ciezkosci). Od spokojnego
+// stania calkujemy pionowe przyspieszenie (pion z zyroskopu) az do
+// oderwania: h = v^2 / (2 g). Tak licza platformy dynamometryczne. Wynik nie
+// zalezy od sposobu ladowania (ugiete kolana, ladowanie na skrzyni).
+// Na kostce ta metoda nie dziala (kostka rusza sie inaczej niz cialo),
+// tam zostaje czas lotu.
+//
+// Poprawka z pierwszego testu (2026-12-17, wyniki ok. 20 cm za nisko):
+// na kostce ruch nog w locie (podkurczenie przed ladowaniem) wygladal jak
+// ladowanie i lot konczyl sie za wczesnie. Teraz ladowanie jest
+// potwierdzane dopiero po 0,15 s bez powrotu "niewazkosci", a krotsze
+// powroty (20 ms) przedluzaja lot.
 
 #pragma once
 #include <math.h>
@@ -34,6 +48,101 @@ struct Jump {
   float heightM;       // wysokosc [m]
   float flightS;       // czas lotu [s]
   float contactS;      // czas kontaktu z ziemia przed skokiem [s] (0 = nieznany; do RSI)
+  float hFlightM;      // wysokosc z czasu lotu [m]
+  float hTakeoffM;     // wysokosc z predkosci odbicia [m] (0 = brak, np. bez spokojnego stania)
+  float vTakeoff;      // predkosc odbicia [m/s] (0 = brak)
+};
+
+// ---------------------------------------------------------------------------
+// Predkosc odbicia (urzadzenie na pasie). Czysty C++.
+// ---------------------------------------------------------------------------
+class JumpTakeoff {
+ public:
+  float stillAccG = 0.04f;     // spokojne stanie: | |a| - g | ponizej [g]
+  float stillGyroDps = 12.0f;  // i obrot ponizej [st/s]
+  float stillS = 0.4f;         // tyle spokoju = punkt startowy (v = 0) [s]
+  float takeoffG = 0.10f;      // |a| ponizej = juz w powietrzu [g]
+  float maxMoveS = 3.0f;       // od spokoju do oderwania max [s] (dryf)
+
+  float v = 0;                 // biezaca pionowa predkosc [m/s]
+  bool tracking = false;       // od ostatniego spokoju (v liczone)
+  bool captured = false;       // zapisano predkosc oderwania
+  float vTakeoff = 0;          // [m/s]
+  double takeoffT = 0;         // kiedy [s]
+
+  // ax..az [g], gx..gz [st/s] surowe, dt [s], t = czas [s]
+  void update(float ax, float ay, float az, float gx, float gy, float gz, float dt, double t) {
+    float an = sqrtf(ax * ax + ay * ay + az * az);
+    float gn = sqrtf(gx * gx + gy * gy + gz * gz);
+    bool still = fabsf(an - g0_) < stillAccG && gn < stillGyroDps && an > 0.5f;
+    stillRun_ = still ? stillRun_ + dt : 0;
+    if (still) {
+      // pion = srednia z akcelerometru, zero predkosci, bias zyroskopu
+      float k = stillRun_ < 0.05f ? 1.0f : 0.05f;
+      sx_ += k * (ax - sx_); sy_ += k * (ay - sy_); sz_ += k * (az - sz_);
+      bx_ += 0.02f * (gx - bx_); by_ += 0.02f * (gy - by_); bz_ += 0.02f * (gz - bz_);
+      if (stillRun_ >= stillS) {
+        float n = sqrtf(sx_ * sx_ + sy_ * sy_ + sz_ * sz_);
+        if (n > 0.5f) {
+          ux_ = sx_ / n; uy_ = sy_ / n; uz_ = sz_ / n;
+          g0_ = n;
+          v = 0;
+          tracking = true;
+          moveT_ = 0;
+          captured = false;
+          inAir_ = false;
+        }
+      }
+      prevAn_ = an;
+      return;
+    }
+    if (!tracking) { prevAn_ = an; return; }
+    // obrot pionu (wektor staly w swiecie, czujnik sie obraca): du/dt = u x w
+    const float D2R = 0.017453292f;
+    float wx = (gx - bx_) * D2R, wy = (gy - by_) * D2R, wz = (gz - bz_) * D2R;
+    float nx = ux_ + (uy_ * wz - uz_ * wy) * dt;
+    float ny = uy_ + (uz_ * wx - ux_ * wz) * dt;
+    float nz = uz_ + (ux_ * wy - uy_ * wx) * dt;
+    float nn = sqrtf(nx * nx + ny * ny + nz * nz);
+    ux_ = nx / nn; uy_ = ny / nn; uz_ = nz / nn;
+    // dzielimy przez g0: tani czujnik moze pokazywac np. 1,012 g w spoczynku,
+    // to samo przeklamanie skali poprawiamy w ruchu
+    float aVert = (ax * ux_ + ay * uy_ + az * uz_) / g0_ - 1.0f;   // [g]
+    float vPrev = v;
+    v += aVert * 9.81f * dt;
+    moveT_ += dt;
+    if (moveT_ > maxMoveS) { tracking = false; return; }
+    // oderwanie: |a| przechodzi ponizej takeoffG (interpolacja w probce)
+    if (!inAir_ && an < takeoffG && prevAn_ >= takeoffG) {
+      inAir_ = true;
+      float f = (prevAn_ != an) ? (prevAn_ - takeoffG) / (prevAn_ - an) : 1.0f;
+      if (f < 0) f = 0;
+      if (f > 1) f = 1;
+      vTakeoff = vPrev + f * (v - vPrev);
+      takeoffT = t - dt + f * dt;
+      // Od progu do pelnego oderwania (|a| = 0) zostaje chwila, w ktorej
+      // cialo jeszcze zwalnia. Szacujemy ja z tempa spadku |a|.
+      float slope = (prevAn_ - an) / dt;           // [g/s]
+      if (slope > 1.0f) {
+        float tRem = takeoffG / slope;
+        if (tRem > 0.03f) tRem = 0.03f;
+        vTakeoff -= 9.81f * (1.0f - 0.5f * takeoffG) * tRem;
+        takeoffT += tRem;
+      }
+      captured = true;
+      tracking = false;   // dalej juz nie potrzeba (czekamy na kolejny spokoj)
+    }
+    prevAn_ = an;
+  }
+
+ private:
+  float g0_ = 1.0f;
+  float sx_ = 0, sy_ = 0, sz_ = 1;
+  float bx_ = 0, by_ = 0, bz_ = 0;
+  float ux_ = 0, uy_ = 0, uz_ = 1;
+  float stillRun_ = 0, moveT_ = 0;
+  float prevAn_ = 1.0f;
+  bool inAir_ = false;
 };
 
 class JumpDetector {
@@ -48,10 +157,14 @@ class JumpDetector {
   float minFlightS = 0.15f;     // ok. 3 cm
   float maxFlightS = 1.0f;      // ok. 120 cm
   float minLowFraction = 0.5f;  // jaka czesc lotu musi byc ponizej flightG
-  float confirmS = 0.10f;       // tyle czasu po uderzeniu bez lotu = ladowanie [s]
-  int backToFlightN = 6;        // tyle probek (ok. 30 ms) z |a| < flightG po uderzeniu = lot trwa
+  float confirmS = 0.15f;       // tyle czasu po uderzeniu bez lotu = ladowanie [s]
+  int backToFlightN = 4;        // tyle probek (ok. 20 ms) z |a| < flightG po uderzeniu = lot trwa
   float cooldownS = 0.3f;       // po ladowaniu ignorujemy tyle czasu [s]
   float maxContactS = 1.0f;     // dluzszy kontakt = to nie byl skok z odbicia
+  // Gdzie jest urzadzenie: true = pas (biodro) - wynik z predkosci odbicia,
+  // gdy jest; false = kostka - wynik z czasu lotu.
+  bool onBelt = true;
+  JumpTakeoff takeoff;
 
   uint16_t jumpTotal = 0;
   Jump last = {0, 0, 0, 0};
@@ -68,6 +181,12 @@ class JumpDetector {
   uint16_t rejectCount = 0;
 
   void resetSet() { jumpTotal = 0; }
+
+  // Pelna probka (z zyroskopem): ax..az [g], gx..gz [st/s], dt [s].
+  bool updateFull(float ax, float ay, float az, float gx, float gy, float gz, float dt) {
+    takeoff.update(ax, ay, az, gx, gy, gz, dt, t_ + dt);
+    return update(sqrtf(ax * ax + ay * ay + az * az), dt);
+  }
 
   // Jedna probka. accNormG = |a| [g], dt = czas od poprzedniej probki [s].
   // Zwraca true, gdy zakonczyl sie poprawny skok (wynik w last).
@@ -171,7 +290,19 @@ class JumpDetector {
     if (lowTime_ < minLowFraction * flight) { reject(REJ_NOT_FREEFALL, flight); return false; }
     last.number = ++jumpTotal;
     last.flightS = flight;
-    last.heightM = 9.81f * flight * flight / 8.0f;
+    last.hFlightM = 9.81f * flight * flight / 8.0f;
+    // predkosc odbicia: tylko gdy zapisana przy TYM oderwaniu
+    last.vTakeoff = 0;
+    last.hTakeoffM = 0;
+    if (takeoff.captured && fabs(takeoff.takeoffT - takeoffT_) < 0.08) {
+      float vt = takeoff.vTakeoff;
+      if (vt > 0.8f && vt < 4.5f) {
+        last.vTakeoff = vt;
+        last.hTakeoffM = vt * vt / (2 * 9.81f);
+      }
+    }
+    takeoff.captured = false;
+    last.heightM = (onBelt && last.hTakeoffM > 0) ? last.hTakeoffM : last.hFlightM;
     float contact = (float)(takeoffT_ - prevLand);
     last.contactS = (contact > 0 && contact < maxContactS) ? contact : 0;
     return true;

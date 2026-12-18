@@ -308,6 +308,7 @@ void setup() {
     ratsterSetup();
     return;
   }
+  ratsterReportFailure();
 
   if (!M5.Imu.isEnabled()) {
     M5.Display.fillScreen(COL_RED);

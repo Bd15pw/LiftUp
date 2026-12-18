@@ -119,7 +119,8 @@ void drawRat(C &cv, int cx, bool working, uint32_t ms) {
   // kubek kawy (roz flagIQ.lab)
   int mx = cx + 46;
   cv.fillRoundRect(mx, deskY - 13, 13, 13, 2, PINK);
-  cv.fillArc(mx + 13, deskY - 7, 2, 4, 270, 90, PINK);             // ucho
+  cv.fillCircle(mx + 13, deskY - 7, 4, PINK);                      // ucho
+  cv.fillCircle(mx + 13, deskY - 7, 2, BG);
   if (working) {
     int s = (ms / 250) % 3;                                         // para
     cv.drawLine(mx + 4, deskY - 16 - s, mx + 2, deskY - 21 - s, DIM);

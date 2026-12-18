@@ -25,6 +25,8 @@ struct SerialMock {
   template <class T> void println(T) {}
   template <class T> void println(T, int) {}
   void println() {}
+  template <class... A> void printf(const char *, A...) {}
+  void flush() {}
 };
 extern SerialMock Serial;
 namespace fonts { struct F {}; extern F Font2, Font4, Font7; }

@@ -68,6 +68,26 @@ const uint8_t REPORT_MAP[] = {
   0xC0         // End Collection
 };
 
+// Diagnostyka startu: kazdy krok jest zapisywany w pamieci. Jesli stick
+// sie zawiesi i uruchomi od nowa, ekran MODULY pokaze, na ktorym kroku.
+const char *STEP_NAMES[] = {"", "adres BT", "start Bluetooth", "myszka HID",
+                            "parowanie", "rozglaszanie", "", "", "", "", "ekran"};
+void step(uint8_t n) {
+  prefs.putUChar("ratStep", n);
+  Serial.printf("MX RATSTER krok %u: %s\n", n, n <= 10 ? STEP_NAMES[n] : "");
+  if (n >= 1 && n <= 5) {
+    M5.Display.fillScreen(BG);
+    M5.Display.setTextDatum(middle_center);
+    M5.Display.setTextColor(PINK, BG);
+    M5.Display.drawString("MX RATSTER", 120, 45, &fonts::Font4);
+    M5.Display.setTextColor(DIM, BG);
+    char t[40];
+    snprintf(t, sizeof(t), "start %u/5: %s", n, STEP_NAMES[n]);
+    M5.Display.drawString(t, 120, 85, &fonts::Font2);
+  }
+  Serial.flush();
+}
+
 class ServerCb : public BLEServerCallbacks {
   void onConnect(BLEServer *) override { connected = true; }
   void onDisconnect(BLEServer *) override {
@@ -98,11 +118,16 @@ void useOwnAddress() {
 }
 
 void setupHid() {
-  useOwnAddress();
+  step(1);
+  // Gdy poprzedni start padl zaraz po zmianie adresu - tym razem bez niej.
+  if (prefs.getBool("ratNoMac", false)) Serial.println("MX RATSTER: bez zmiany adresu BT");
+  else useOwnAddress();
+  step(2);
   BLEDevice::init("MX Ratster");
   BLEServer *server = BLEDevice::createServer();
   server->setCallbacks(new ServerCb());
 
+  step(3);
   hid = new BLEHIDDevice(server);
   mouseIn = hid->inputReport(1);
   hid->manufacturer("Ratster");
@@ -112,11 +137,13 @@ void setupHid() {
   hid->startServices();
   hid->setBatteryLevel(100);
 
+  step(4);
   // Parowanie bez kodu PIN (jak zwykla myszka), z zapamietaniem.
   BLESecurity *sec = new BLESecurity();
   sec->setAuthenticationMode(ESP_LE_AUTH_REQ_SC_BOND);
   sec->setCapability(ESP_IO_CAP_NONE);
 
+  step(5);
   BLEAdvertising *adv = BLEDevice::getAdvertising();
   adv->setAppearance(0x03C2);   // ikonka myszki na komputerze
   adv->addServiceUUID(hid->hidService()->getUUID());
@@ -137,9 +164,37 @@ void exitModule() {
 
 }  // namespace ratster
 
+// Wywolywane przy zwyklym starcie: jesli poprzedni start MX RATSTER sie
+// nie udal, pokaz na ktorym kroku (zeby wiedziec, co naprawiac).
+void ratsterReportFailure() {
+  uint8_t n = prefs.getUChar("ratStep", 0);
+  if (n == 0) return;
+  prefs.putUChar("ratStep", 0);
+  if (n == 2) prefs.putBool("ratNoMac", true);   // nastepnym razem bez zmiany adresu
+  Serial.printf("MX RATSTER: poprzedni start przerwany na kroku %u\n", n);
+  M5.Display.fillScreen(COL_BG);
+  M5.Display.setTextDatum(middle_center);
+  M5.Display.setTextColor(COL_AMBER, COL_BG);
+  M5.Display.drawString("MX RATSTER: blad", 120, 35, &fonts::Font4);
+  M5.Display.setTextColor(COL_TEXT, COL_BG);
+  char t[40];
+  snprintf(t, sizeof(t), "krok %u: %s", n, n <= 10 ? ratster::STEP_NAMES[n] : "restart");
+  M5.Display.drawString(t, 120, 70, &fonts::Font4);
+  M5.Display.setTextColor(COL_DIM, COL_BG);
+  M5.Display.drawString("zrob zdjecie i wyslij Claude", 120, 105, &fonts::Font2);
+  M5.Speaker.tone(500, 200);
+  unsigned long t0 = millis();
+  while (millis() - t0 < 8000) {     // 8 s albo do nacisniecia przycisku
+    M5.update();
+    if (M5.BtnA.wasClicked() || M5.BtnB.wasClicked()) break;
+    delay(10);
+  }
+}
+
 // Wybor modulu w MODULY: zapamietaj i uruchom stick od nowa jako myszke.
 void openRatster() {
   prefs.putUChar("boot", 1);
+  prefs.putUChar("ratStep", 99);   // 99 = restart (nadpisze go start modulu)
   M5.Display.fillScreen(COL_BG);
   M5.Display.setTextDatum(middle_center);
   M5.Display.setTextColor(COL_PINK, COL_BG);
@@ -160,6 +215,7 @@ void ratsterSetup() {
   M5.BtnB.setHoldThresh(1000);
   randomSeed(esp_random());
   setupHid();
+  step(10);   // Bluetooth gotowy, teraz pierwszy ekran
   scheduleNext();
   Serial.println("MX RATSTER: Bluetooth jako myszka 'MX Ratster'.");
 }
@@ -216,6 +272,11 @@ void ratsterLoop() {
     v.ms = ms;
     drawScreen(canvas, v);
     canvas.pushSprite(0, 0);
+    static bool firstFrame = true;
+    if (firstFrame) {          // start udany - kasujemy diagnostyke
+      firstFrame = false;
+      ratster::step(0);
+    }
   }
   delay(5);
 }

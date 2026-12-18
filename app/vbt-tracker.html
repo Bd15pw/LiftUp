@@ -81,6 +81,10 @@
   .ready .jl{display:flex;gap:8px;margin:10px 0;}
   .ready .jl div{flex:1;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px 0;text-align:center;font-family:'IBM Plex Mono',monospace;font-size:16px;font-weight:600;}
   .ready .jl div.todo{color:var(--text-dim);font-weight:400;}
+  .placesel{display:flex;gap:8px;margin-top:12px;}
+  .placesel button{flex:1;}
+  .placesel button.on{background:var(--jump);color:#08130D;border-color:var(--jump);}
+  .hint{font-size:12.5px;color:var(--text-dim);margin:8px 0 0;line-height:1.4;}
   .verdict{border-radius:12px;padding:14px;margin:10px 0;text-align:center;}
   .verdict .t{font-family:'Oswald',sans-serif;font-size:28px;font-weight:700;letter-spacing:.04em;}
   .verdict .s{font-size:13px;margin-top:4px;}
@@ -147,11 +151,21 @@
         <div class="metric"><div class="k">Najlepszy</div><div class="v" id="jumpBest">—</div></div>
         <div class="metric"><div class="k">Średnia</div><div class="v" id="jumpAvg">—</div></div>
       </div>
+      <div class="metrics">
+        <div class="metric"><div class="k">Z odbicia</div><div class="v" id="jumpHo">—</div></div>
+        <div class="metric"><div class="k">Z czasu lotu</div><div class="v" id="jumpHl">—</div></div>
+        <div class="metric"><div class="k">Urządzenie na</div><div class="v" id="jumpPlace">—</div></div>
+      </div>
+      <div class="placesel">
+        <button class="btn2" id="placeBeltBtn">Pas (biodro)</button>
+        <button class="btn2" id="placeAnkleBtn">Kostka</button>
+      </div>
+      <p class="hint" id="placeHint"></p>
     </div>
     <div class="panel ready" id="readyPanel">
       <h2>Test gotowości (3 × CMJ)</h2>
       <div id="readyIdle">
-        <p>Przed treningiem: urządzenie na kostce, ręce na biodrach, 3 skoki z zamachem nóg w dół (CMJ) na maksa, 10–15 s przerwy między skokami. Aplikacja porówna średnią z Twoimi poprzednimi testami.</p>
+        <p>Przed treningiem: urządzenie na pasie (biodro), ręce na biodrach. Przed każdym skokiem <b>stój spokojnie 1–2 s</b>, potem szybki przysiad i skok w górę na maksa (CMJ). 10–15 s przerwy między skokami. Aplikacja porówna średnią z Twoimi poprzednimi testami (tylko tą samą metodą).</p>
         <button class="btn1" id="readyStartBtn">Start testu</button>
         <div id="readyLast"></div>
       </div>
@@ -211,6 +225,7 @@ let jumps = [];      // {n, cm, flightMs}
 let wakeLock = null;
 let audioCtx = null;
 let deviceStart = null;          // START:GORA/DOL zgloszone przez urzadzenie
+let devicePlace = null;          // PAS / KOSTKA (tryb JUMP), zgloszone przez urzadzenie
 let ready = null;                // test gotowosci w toku: {jumps: []}
 const dbPromise = openDB();
 const $ = id => document.getElementById(id);
@@ -331,11 +346,23 @@ function renderLift(){
 
 function tut(r){ return (r.eccMs || 0) + (r.pauseMs || 0) + (r.durMs || 0); }
 
+function renderPlace(){
+  $('jumpPlace').textContent = devicePlace === 'PAS' ? 'pasie' : devicePlace === 'KOSTKA' ? 'kostce' : '—';
+  $('placeBeltBtn').classList.toggle('on', devicePlace === 'PAS');
+  $('placeAnkleBtn').classList.toggle('on', devicePlace === 'KOSTKA');
+  $('placeHint').textContent = devicePlace === 'KOSTKA'
+    ? 'Kostka: wynik z czasu lotu. Ląduj na prostych nogach, na palcach. Nie skacz na skrzynię.'
+    : 'Pas: wynik z prędkości odbicia. Przed każdym skokiem stój spokojnie 1–2 s. Sposób lądowania nie ma znaczenia.';
+}
+$('placeBeltBtn').addEventListener('click', () => sendCmd('PAS'));
+$('placeAnkleBtn').addEventListener('click', () => sendCmd('KOSTKA'));
+
 function renderJump(){
+  renderPlace();
   $('jumpCount').textContent = jumps.length ? jumps[jumps.length-1].n : 0;
   if (!jumps.length){
     $('jumpH').innerHTML = '—<small>cm</small>';
-    ['jumpT','jumpBest','jumpAvg'].forEach(id => $(id).textContent = '—');
+    ['jumpT','jumpBest','jumpAvg','jumpHo','jumpHl'].forEach(id => $(id).textContent = '—');
   } else {
     const j = jumps[jumps.length-1];
     const best = Math.max(...jumps.map(x => x.cm));
@@ -344,6 +371,8 @@ function renderJump(){
     $('jumpT').textContent = j.flightMs + ' ms';
     $('jumpBest').textContent = best.toFixed(1) + ' cm';
     $('jumpAvg').textContent = avg.toFixed(1) + ' cm';
+    $('jumpHo').textContent = j.hO ? j.hO.toFixed(1) + ' cm' : (j.hO === 0 ? 'brak' : '—');
+    $('jumpHl').textContent = j.hL != null ? j.hL.toFixed(1) + ' cm' : '—';
   }
   const best = jumps.length ? Math.max(...jumps.map(x => x.cm)) : 0;
   renderBars($('jumpBars'), jumps.map(j => ({n: j.n, value: j.cm})), Math.max(60, best),
@@ -431,6 +460,14 @@ function onText(msg){
     return;
   }
   if (msg.startsWith('HOLD:')) return;
+  if ((m = msg.match(/^PLACE:(PAS|KOSTKA)/))){ devicePlace = m[1]; renderJump(); return; }
+  // druga wiadomosc po skoku: wysokosc z czasu lotu (L) i z predkosci odbicia (O)
+  if ((m = msg.match(/^JX:L([\d.]+),O([\d.]+)/))){
+    const j = jumps[jumps.length - 1];
+    if (j){ j.hL = +m[1]; j.hO = +m[2]; j.method = (devicePlace !== 'KOSTKA' && j.hO > 0) ? 'odbicie' : 'lot'; }
+    renderJump();
+    return;
+  }
   if (msg === 'READY' || msg === 'JUMP_READY' || msg === 'RESET_OK'){
     setStatus(true, 'Gotowe: ' + (device ? device.name : ''));
     return;
@@ -440,7 +477,8 @@ function onText(msg){
     if (!jumps.some(j => j.n === n)){
       const j = { n, cm: +m[2], flightMs: +m[3] };
       jumps.push(j);
-      if (ready) onReadyJump(j);
+      // chwila na wiadomosc JX (metoda pomiaru), potem do testu gotowosci
+      if (ready) setTimeout(() => { if (ready) onReadyJump(j); }, 400);
     }
     if (mode !== 'jump') setMode('jump');
     renderJump();
@@ -541,8 +579,12 @@ async function getSets(){
   });
 }
 // Srednia i odchylenie z ostatnich testow (bez dzisiejszego)
-async function readinessBaseline(){
-  const tests = (await getSets()).filter(s => s.type === 'readiness')
+// Porownujemy tylko testy zrobione ta sama metoda (pas = predkosc odbicia,
+// kostka = czas lotu) i firmware 4.0+ (starsze wyniki z kostki byly zanizone).
+function currentReadyMethod(){ return devicePlace === 'KOSTKA' ? 'lot' : 'odbicie'; }
+async function readinessBaseline(method){
+  method = method || currentReadyMethod();
+  const tests = (await getSets()).filter(s => s.type === 'readiness' && s.algo >= 4 && s.method === method)
                                  .sort((a, b) => a.timestamp - b.timestamp).slice(-READY_BASELINE_N);
   if (!tests.length) return { count: 0 };
   const v = tests.map(t => t.avgCm);
@@ -596,9 +638,11 @@ async function onReadyJump(j){
   }
   const list = ready.jumps;
   ready = null;
+  // metoda testu: jesli choc jeden skok byl z czasu lotu (np. brak stania), caly test = 'lot'
+  const method = list.every(x => x.method === 'odbicie') ? 'odbicie' : 'lot';
   const avg = list.reduce((a, x) => a + x.cm, 0) / list.length;
   const best = Math.max(...list.map(x => x.cm));
-  const base = await readinessBaseline();
+  const base = await readinessBaseline(method);
   let html, diff = null;
   if (base.count >= READY_MIN_TESTS){
     diff = (avg - base.mean) / base.mean * 100;
@@ -614,7 +658,7 @@ async function onReadyJump(j){
   renderReadyJumps($('readyDoneJumps'), list);
   showReady('readyDone');
   await saveSet({ type: 'readiness', exercise: 'Test gotowości (CMJ)', timestamp: Date.now(),
-                  jumps: list, avgCm: avg, bestCm: best,
+                  jumps: list, avgCm: avg, bestCm: best, method, algo: 4,
                   baseCm: base.count ? base.mean : null, diffPct: diff });
   renderHistory();
 }

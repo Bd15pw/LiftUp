@@ -12,16 +12,16 @@ Porównanie ma sens tylko wtedy, gdy każdy test robisz w tych samych warunkach:
 - **ta sama pora**: najlepiej przed treningiem, przed ćwiczeniami siłowymi,
 - **ta sama krótka rozgrzewka**, np. 3 min truchtu albo rowerka, 10 przysiadów bez obciążenia, 2 lekkie podskoki próbne,
 - **te same buty** i to samo podłoże,
-- urządzenie **mocno na kostce** (jak w trybie JUMP), zawsze na tej samej nodze.
+- urządzenie **mocno na pasie, z boku biodra**, zawsze w tym samym miejscu (od wersji 4.0; na kostce wyniki wychodziły zaniżone).
 
 ## Jak zrobić test
 
 1. Włącz M5StickS3 i połącz telefon (przycisk **Połącz** w aplikacji).
 2. W aplikacji wejdź w zakładkę **JUMP** i kliknij **Start testu**. Urządzenie samo przejdzie w tryb JUMP.
 3. Zrób **3 skoki CMJ**:
-   - stań prosto, **ręce na biodrach** (cały czas, bez zamachu rękami),
+   - stań prosto, **ręce na biodrach** (cały czas, bez zamachu rękami) i **stój spokojnie 1–2 s** (wtedy urządzenie ustawia punkt startu),
    - szybko ugnij nogi mniej więcej do ćwierć przysiadu i od razu wyskocz **na maksa** w górę,
-   - **ląduj na palcach, z prostymi nogami**, tak jak się odbijasz. Nie podkurczaj nóg w powietrzu, bo wtedy wynik wychodzi za wysoki,
+   - na pasie sposób lądowania nie zmienia wyniku, ale ląduj bezpiecznie, na palcach i miękko,
    - skacz w górę, nie do przodu.
 4. Między skokami odpocznij **10–15 s**. Aplikacja pokazuje, który skok teraz.
 5. Po 3. skoku aplikacja pokaże wynik i sama zapisze go w **Historii**.

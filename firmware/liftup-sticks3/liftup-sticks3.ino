@@ -1,6 +1,10 @@
-// LIFT UP - firmware dla M5StickS3 (wersja 4.1-sticks3)
+// LIFT UP - firmware dla M5StickS3 (wersja 4.2-sticks3)
 //
 // Co robi ta wersja:
+//  - od 4.2: drugi modul MX RATSTER (plik mx_ratster.h): stick jako myszka
+//    Bluetooth, ktora co 30-60 s rusza kursorem o 2 piksele i wraca,
+//    zeby status w Teams zostal zielony; na ekranie szczur w garniturze
+//    (pisze = ON, spi = OFF),
 //  - od 4.1: ekran startowy MODULY (lista modulow urzadzenia, na razie
 //    jeden: LIFT UP; kolejne dopisuje sie w tablicy MODULES) + pozycja
 //    WYLACZ (wylaczenie z menu, z potwierdzeniem); kolory jak flagIQ.lab,
@@ -65,7 +69,7 @@
 #include "jump_detector.h"
 #include "raw_recorder.h"
 
-const char *FW_VERSION = "4.1-sticks3";
+const char *FW_VERSION = "4.2-sticks3";
 // 3 = start serii po ustawieniu sie + tempo
 // 4 = poprawka: wolny ruch nie jest brany za bezruch, wynik zaraz po powtorzeniu
 const uint8_t ALGO_VERSION = 4;
@@ -169,8 +173,10 @@ struct Module {
   void (*open)();       // co zrobic po wybraniu
 };
 void openLiftUp();
+void openRatster();
 const Module MODULES[] = {
   {"LIFT UP", "sztanga / skok", openLiftUp},
+  {"MX RATSTER", "myszka BT, Teams zielony", openRatster},
 };
 const int MODULE_COUNT = sizeof(MODULES) / sizeof(MODULES[0]);
 const int HOME_COUNT = MODULE_COUNT + 1;   // + WYLACZ
@@ -210,6 +216,9 @@ const uint16_t COL_BLUE = 0x2D7F;    // >= 0.8 m/s
 const uint16_t COL_AMBER = 0xFD20;   // >= 0.4 m/s
 const uint16_t COL_RED = 0xF8A2;     // < 0.4 m/s
 const uint16_t COL_GREEN = 0x07E0;
+
+#include "mx_ratster.h"   // modul MX RATSTER (myszka Bluetooth)
+bool ratsterMode = false;   // true = stick uruchomiony jako MX RATSTER
 
 uint16_t zoneColor(float v) {
   if (v >= 0.8f) return COL_BLUE;
@@ -292,6 +301,15 @@ void setup() {
   canvas.setColorDepth(16);
   canvas.createSprite(M5.Display.width(), M5.Display.height());
 
+  // Modul MX RATSTER startuje zamiast LIFT UP (inny Bluetooth, bez czujnika)
+  prefs.begin("liftup", false);
+  if (prefs.getUChar("boot", 0) == 1) {
+    ratsterMode = true;
+    ratsterSetup();
+    return;
+  }
+  ratsterReportFailure();
+
   if (!M5.Imu.isEnabled()) {
     M5.Display.fillScreen(COL_RED);
     M5.Display.setTextColor(COL_TEXT);
@@ -307,7 +325,6 @@ void setup() {
 
   reps.quietWindow = 30;  // ok. 150 ms przy 200 Hz
   rec.begin();            // nagrywanie surowych danych w pamieci
-  prefs.begin("liftup", false);
   reps.startFromTop = prefs.getBool("fromTop", true);
   jumps.onBelt = prefs.getBool("onBelt", true);
   reps.holdS = prefs.getFloat("holdS", 4.0f);
@@ -494,6 +511,10 @@ void goJump() {
 // Petla glowna
 // ---------------------------------------------------------------------------
 void loop() {
+  if (ratsterMode) {
+    ratsterLoop();
+    return;
+  }
   M5.update();
   handleButtons();
   readSerialCommand();
@@ -838,7 +859,7 @@ void drawHints() {
 // Ekran startowy: moduly + WYLACZ
 void drawHome() {
   drawTopBar("MODULY");
-  const int VISIBLE = 3;
+  const int VISIBLE = 2;   // + opis modulu pod spodem; reszta przewija sie B
   int first = listFirst(homeIndex, HOME_COUNT, VISIBLE);
   for (int k = 0; k < VISIBLE && first + k < HOME_COUNT; k++) {
     int i = first + k;

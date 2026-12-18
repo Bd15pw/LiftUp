@@ -11,6 +11,11 @@
 inline unsigned long millis() { return 0; }
 inline unsigned long micros() { return 0; }
 inline void delay(unsigned long) {}
+inline long random(long a, long b) { return a; }
+inline long random(long b) { return 0; }
+inline void randomSeed(unsigned long) {}
+inline uint32_t esp_random() { return 4; }
+inline void esp_restart() {}
 struct SerialMock {
   explicit operator bool() const { return true; }
   int available() { return 0; }
@@ -20,6 +25,8 @@ struct SerialMock {
   template <class T> void println(T) {}
   template <class T> void println(T, int) {}
   void println() {}
+  template <class... A> void printf(const char *, A...) {}
+  void flush() {}
 };
 extern SerialMock Serial;
 namespace fonts { struct F {}; extern F Font2, Font4, Font7; }
@@ -31,6 +38,9 @@ struct GfxBase {
   void fillScreen(uint16_t) {} void fillRect(int, int, int, int, uint16_t) {}
   void drawFastHLine(int, int, int, uint16_t) {}
   void drawRoundRect(int, int, int, int, int, uint16_t) {} void fillRoundRect(int, int, int, int, int, uint16_t) {}
+  void fillCircle(int, int, int, uint16_t) {} void fillEllipse(int, int, int, int, uint16_t) {}
+  void fillTriangle(int, int, int, int, int, int, uint16_t) {} void drawLine(int, int, int, int, uint16_t) {}
+  void drawWideLine(int, int, int, int, int, uint16_t) {} void fillArc(int, int, int, int, int, int, uint16_t) {}
 };
 struct DisplayMock : GfxBase {
   void setRotation(int) {} void setBrightness(int) {}

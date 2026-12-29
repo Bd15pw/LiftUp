@@ -164,6 +164,12 @@ class JumpDetector {
   // Gdzie jest urzadzenie: true = pas (biodro) - wynik z predkosci odbicia,
   // gdy jest; false = kostka - wynik z czasu lotu.
   bool onBelt = true;
+  // Na pasie ladowanie jest miekkie (kolana amortyzuja): szczyt |a| na
+  // biodrze bywa tylko 1,4-1,8 g i narasta ok. 0,1 s. Dlatego inne progi.
+  // (Test 2026-12-29: z progami z kostki kazdy skok na pasie byl
+  // odrzucany jako "za dlugi" - ladowanie nie zostalo wykryte.)
+  float beltLandPeakG = 1.3f;
+  float beltLandWindowS = 0.25f;
   JumpTakeoff takeoff;
 
   uint16_t jumpTotal = 0;
@@ -214,21 +220,40 @@ class JumpDetector {
         if (accNormG > landOnsetG && prevA_ <= landOnsetG) {
           landT_ = crossTime(prevA_, accNormG, landOnsetG, dt);
           state = 2;
+          minSinceLand_ = accNormG;
         }
         if (flightTime_ > maxFlightS) abort();
         break;
 
-      case 2:  // poczatek ladowania - czekamy na uderzenie
-        if (accNormG > landPeakG) {
+      case 2: {  // poczatek ladowania - czekamy na uderzenie
+        float peakG = onBelt ? beltLandPeakG : landPeakG;
+        float window = onBelt ? beltLandWindowS : landPeakWindowS;
+        if (landT_ - takeoffT_ < minFlightS && accNormG > landPeakG) {
+          // "lot" krotszy niz minimum i mocne uderzenie: to nie byl lot,
+          // tylko gleboki spadek |a| przy szybkim zejsciu w dol przed
+          // skokiem. Wracamy na ziemie bez komunikatu o bledzie.
+          state = 0;
+          break;
+        }
+        if (accNormG < minSinceLand_) minSinceLand_ = accNormG;
+        if (accNormG > peakG) {
           state = 3;
           peakT_ = t_;
           lowRun_ = 0;
-        } else if (t_ - landT_ > landPeakWindowS) {
+        } else if (t_ - landT_ > window) {
+          if (landT_ - takeoffT_ < minFlightS) { state = 0; break; }   // jw.
+          if (onBelt && minSinceLand_ > 0.6f) {
+            // Bardzo miekkie ladowanie bez wyraznego uderzenia, ale cialo
+            // przez caly czas jest podparte (brak niewazkosci) - to ladowanie.
+            result = finishJump();
+            break;
+          }
           // to nie bylo ladowanie (np. ruch nogi w locie) - lecimy dalej
           state = 1;
           if (t_ - takeoffT_ > maxFlightS) abort();
         }
         break;
+      }
 
       case 3:  // bylo uderzenie - ladowanie czy ruch nogi w locie?
         lowRun_ = (accNormG < flightG) ? lowRun_ + 1 : 0;
@@ -253,6 +278,7 @@ class JumpDetector {
   double lastLandT_ = -100;
   double peakT_ = 0;
   int lowRun_ = 0;
+  float minSinceLand_ = 1.0f;
   double cooldownUntil_ = 0;
   float prevA_ = 1.0f;
   float lowTime_ = 0;

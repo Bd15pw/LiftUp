@@ -58,9 +58,29 @@ struct Sim {
     for (float t = 0; t < sec;) { float d = step(); t += d; pitch = 0; push(1.0f + 0.01f * n01(rng), 0, d); }
   }
 
+  // Miekkie ladowanie na biodrze: |a| rosnie powoli (kolana amortyzuja),
+  // szczyt tylko peakG po riseS sekundach.
+  void softLand(float peakG, float riseS) {
+    for (float t = 0; t < riseS;) {
+      float d = step(); t += d;
+      push(0.05f + (peakG - 0.05f) * sinf(1.5708f * fminf(t / riseS, 1.0f)), 0, d);
+    }
+    for (float t = 0; t < 0.4f;) {
+      float d = step(); t += d;
+      push(1.0f + (peakG - 1.0f) * expf(-6 * t / 0.4f) + 0.03f * n01(rng), 0, d);
+    }
+  }
+  // Zamach rekami przed skokiem: krotki wzrost |a| (ponad 1,25 g), potem
+  // gleboki spadek przy szybkim zejsciu w dol (do dipG).
+  void armSwingDip(float dipG) {
+    // pole nad 1 g = pole pod 1 g, wiec predkosc na koncu = 0
+    for (float t = 0; t < 0.2229f;) { float d = step(); t += d; push(1.0f + 0.35f * sinf(3.14159f * t / 0.2229f), 0, d); }
+    for (float t = 0; t < 0.12f;) { float d = step(); t += d; push(1.0f - (1.0f - dipG) * sinf(3.14159f * t / 0.12f), 0, d); }
+  }
+
   // CMJ. Zwraca prawdziwa predkosc oderwania [m/s].
   // dropAtLand = o ile wyzej ladujemy niz sie odbijamy (skrzynia) [m]
-  float cmj(float vTarget, float boxM = 0.0f, float lean = 0.35f) {
+  float cmj(float vTarget, float boxM = 0.0f, float lean = 0.35f, float softPeakG = 0.0f) {
     vz = 0;
     // 1) zejscie w dol 0,5 s: z = -0.15 (1 - cos), pochylenie do lean
     float T1 = 0.5f;
@@ -100,6 +120,7 @@ struct Sim {
     float tf = (vTo + sqrtf(disc > 0 ? disc : 0)) / 9.81f;
     for (float t = 0; t < tf;) { float d = step(); t += d; push(0.03f * fabsf(n01(rng)), 0, d); }
     // 5) ladowanie
+    if (softPeakG > 0) { softLand(softPeakG, 0.12f); return vTo; }
     for (float t = 0; t < 0.3f;) {
       float d = step(); t += d;
       float k = t / 0.3f;
@@ -166,6 +187,33 @@ int main() {
       check("bez stania: predkosc odbicia nieznana", out[0].hTakeoffM, 0, 0);
       float tf = 2 * vTrue / 9.81f + 0.012f;   // progi lotu (patrz test_jump.cpp)
       check("bez stania: wynik z czasu lotu [cm]", out[0].heightM * 100, 9.81f * tf * tf / 8 * 100, 2.5f);
+    }
+  }
+  // 4) Pas, prawdziwy test 2026-12-29 ("X za dlugi"): miekkie ladowanie
+  //    (na biodrze szczyt tylko 1,4-1,7 g, narasta 0,12 s) i zamach rekami
+  //    z glebokim spadkiem |a| przed skokiem.
+  {
+    Sim s;
+    s.stand(1.5f);
+    float vs[3] = {2.4f, 2.7f, 2.9f};
+    float peaks[3] = {1.15f, 1.6f, 1.8f};   // 1. skok: bardzo miekko, bez uderzenia
+    float vTrue[3];
+    for (int i = 0; i < 3; i++) {
+      if (i == 1) s.armSwingDip(0.35f);
+      vTrue[i] = s.cmj(vs[i], 0.0f, 0.35f, peaks[i]);
+      s.stand(2.0f);
+    }
+    JumpDetector d;
+    std::vector<Jump> out;
+    for (auto &q : s.out)
+      if (d.updateFull(q.ax, q.ay, q.az, q.gx, q.gy, q.gz, q.dt)) out.push_back(d.last);
+    check("pas, miekkie ladowanie: liczba skokow", (float)out.size(), 3, 0);
+    check("pas, miekkie ladowanie: odrzucone", (float)d.rejectCount, 0, 0);
+    for (size_t i = 0; i < out.size() && i < 3; i++) {
+      float h = vTrue[i] * vTrue[i] / (2 * 9.81f) * 100;
+      char n[80];
+      snprintf(n, sizeof(n), "pas, miekkie ladowanie, skok %zu [cm]", i + 1);
+      check(n, out[i].heightM * 100, h, 2.5f);
     }
   }
   printf(fails ? "\nBLEDY: %d\n" : "\nWszystko OK\n", fails);

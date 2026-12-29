@@ -79,8 +79,9 @@ Najczęstsze błędy:
 
 ## 8. Test na biurku
 
-1. Na ekranie pojawi się **menu: LIFT / JUMP / RSI**.
+1. Od wersji 4.1 na starcie pojawia się ekran **MODULY** (lista modułów urządzenia: na razie **LIFT UP** i **WYLACZ**). Wybierz **LIFT UP** (A), wtedy pojawi się **menu: LIFT / JUMP / RSI / < MODULY**.
    - Przycisk **B** = następna pozycja, przycisk **A** = wybierz (podpowiedź jest na dole ekranu).
+   - **< MODULY** wraca do ekranu startowego.
    - RSI pokazuje na razie „Wkrotce”.
    - Jeśli A i B działają odwrotnie niż opisane, napisz mi.
 2. **Połóż urządzenie nieruchomo na stole**, wybierz **LIFT**. Pojawi się „KALIBRACJA” (ok. 1 s). Jeśli się ruszało, kalibracja powtórzy się sama.
@@ -228,3 +229,13 @@ To progi na start. Po kilku tygodniach testów można je dopasować do Ciebie. �
 Ile minut mieści pamięć, pokazuje komenda `INFO` w Serial Monitorze (linia `nagranie w pamieci`). Jeśli jest tam „zwykla pamiec - krotko”, w Arduino IDE włącz **Tools → PSRAM → OPI PSRAM** (jeśli taka opcja jest) i wgraj ponownie. Przy teście na siłowni zapisz sobie, co robiłeś po kolei (np. „przysiad 60 kg ×5: 2 wolne, 3 szybkie; potem 3 skoki”), wtedy łatwiej porównać.
 
 Nowe komendy: `PAS`, `KOSTKA` (miejsce urządzenia w JUMP), `DUMP` (wyślij nagranie), `RECCLR` (wyczyść nagranie).
+
+## 14. Wersja 4.1: menu modułów i wyłączanie z menu
+
+**Ekran startowy MODULY.** Urządzenie ma teraz listę modułów. Na razie jest jeden, **LIFT UP** (w nim LIFT / JUMP / RSI jak wcześniej). Kolejne moduły dopiszemy jako nowe pozycje tej listy. W kodzie to tablica `MODULES` w `liftup-sticks3.ino`.
+
+**Wyłączanie z menu.** Na ekranie MODULY wybierz **WYLACZ** (B, aż będzie różowe, potem A). Urządzenie zapyta **Wylaczyc?**: **A** = tak, **B** = nie. Włączasz jak zawsze bocznym przyciskiem zasilania.
+- Jeśli kabel USB jest podłączony, stick może się nie wyłączyć do końca (zasila go komputer). Wtedy pokaże „Odlacz USB albo 2x boczny przycisk” i uśnie. Napisz mi, jak zachowa się u Ciebie bez kabla.
+- Po wyłączeniu nagranie z pamięci znika (punkt 13), więc przed wyłączeniem pobierz `DUMP`, jeśli jest potrzebne.
+
+**Kolory.** Menu ma kolory jak grafiki flagIQ.lab: prawie czarne tło, różowe zaznaczenie (#FF1F8E), jasny róż na akcenty. Kolory stref prędkości (niebieski / pomarańczowy / czerwony) zostały, bo niosą informację. Wszystkie kolory są w jednym miejscu na górze pliku (stałe `COL_...`).

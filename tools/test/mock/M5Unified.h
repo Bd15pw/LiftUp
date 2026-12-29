@@ -35,6 +35,7 @@ struct GfxBase {
 struct DisplayMock : GfxBase {
   void setRotation(int) {} void setBrightness(int) {}
   void setClipRect(int, int, int, int) {} void clearClipRect() {}
+  void sleep() {}
 };
 struct M5Canvas : GfxBase {
   explicit M5Canvas(DisplayMock *) {}
@@ -53,7 +54,7 @@ struct IMU_Class {
 }
 struct I2CMock { bool writeRegister8(uint8_t, uint8_t, uint8_t, uint32_t) { return true; } };
 struct SpeakerMock { void setVolume(int) {} void tone(int, int) {} };
-struct PowerMock { int getBatteryLevel() { return 50; } };
+struct PowerMock { int getBatteryLevel() { return 50; } void powerOff() {} };
 struct CfgMock { int serial_baudrate; };
 struct M5Mock {
   DisplayMock Display; m5::IMU_Class Imu; Btn BtnA, BtnB; SpeakerMock Speaker; PowerMock Power; I2CMock In_I2C;

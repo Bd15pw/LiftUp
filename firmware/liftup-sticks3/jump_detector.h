@@ -113,7 +113,9 @@ class JumpTakeoff {
     moveT_ += dt;
     if (moveT_ > maxMoveS) { tracking = false; return; }
     // oderwanie: |a| przechodzi ponizej takeoffG (interpolacja w probce)
-    if (!inAir_ && an < takeoffG && prevAn_ >= takeoffG) {
+    // (tylko przy ruchu w gore - w czasie szybkiego zejscia w dol |a| tez
+    // spada, ale predkosc jest wtedy ujemna)
+    if (!inAir_ && an < takeoffG && prevAn_ >= takeoffG && v > 0.5f) {
       inAir_ = true;
       float f = (prevAn_ != an) ? (prevAn_ - takeoffG) / (prevAn_ - an) : 1.0f;
       if (f < 0) f = 0;
@@ -201,10 +203,14 @@ class JumpDetector {
     bool result = false;
 
     switch (state) {
-      case 0:  // na ziemi
+      case 0: {  // na ziemi
         if (accNormG > pushG) lastPushT_ = t_;
         if (t_ < cooldownUntil_) break;
-        if (accNormG < flightG && prevA_ >= flightG &&
+        // Na pasie, gdy znamy predkosc (bylo spokojne stanie): oderwanie
+        // tylko przy ruchu w gore. Spadek |a| przy szybkim zejsciu w dol
+        // przed skokiem ma predkosc ujemna - to nie lot.
+        bool upOk = !onBelt || !takeoff.tracking || takeoff.v > 0.5f;
+        if (accNormG < flightG && prevA_ >= flightG && upOk &&
             t_ - lastPushT_ < pushWindowS) {
           // oderwanie: dokladny moment przeciecia progu (interpolacja)
           takeoffT_ = crossTime(prevA_, accNormG, flightG, dt);
@@ -213,12 +219,21 @@ class JumpDetector {
           flightTime_ = 0;
         }
         break;
+      }
 
       case 1:  // w powietrzu
         flightTime_ = t_ - takeoffT_;
         if (accNormG < flightG) lowTime_ += dt;
         if (accNormG > landOnsetG && prevA_ <= landOnsetG) {
           landT_ = crossTime(prevA_, accNormG, landOnsetG, dt);
+          if (onBelt && landT_ - takeoffT_ < minFlightS) {
+            // Na pasie: szybkie zejscie w dol przed skokiem daje |a| ponizej
+            // progu przez ok. 0,1-0,15 s (test 2026-12-29: "za krotki 127 ms").
+            // To nie lot - wracamy na ziemie od razu, bez przerwy i bez
+            // komunikatu, zeby zlapac prawdziwe oderwanie chwile pozniej.
+            state = 0;
+            break;
+          }
           state = 2;
           minSinceLand_ = accNormG;
         }

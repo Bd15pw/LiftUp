@@ -78,6 +78,48 @@ struct Sim {
     for (float t = 0; t < 0.12f;) { float d = step(); t += d; push(1.0f - (1.0f - dipG) * sinf(3.14159f * t / 0.12f), 0, d); }
   }
 
+  // Prawdziwy CMJ na biodrze (test 2026-12-29, "X za krotki 127 ms 72%"):
+  // szybkie zejscie w dol daje |a| ponizej 0,45 g przez ok. 130 ms, zaraz
+  // potem hamowanie ok. 1,7 g i odbicie. Poprzedza je zamach rekami (> 1,25 g).
+  // Zwraca prawdziwa predkosc oderwania [m/s].
+  float cmjDeepDip(float vTarget, float landPeakG) {
+    // zamach (pole nad 1 g rownowazy pole pod 1 g w calym ruchu w dol)
+    vz = 0;
+    auto seg = [&](float T, auto sfFn) {
+      for (float t = 0; t < T;) {
+        float d = step(); t += d;
+        float sf = sfFn(fminf(t / T, 1.0f));
+        vz += (sf - 1.0f) * 9.81f * d;
+        push(sf, 0, d);
+      }
+    };
+    seg(0.15f, [](float x) { return 1.0f + 0.3f * sinf(3.14159f * x); });     // zamach
+    seg(0.20f, [](float x) { return 1.0f - 0.85f * sinf(3.14159f * x); });    // zejscie: do 0,15 g
+    // hamowanie: wyzerowac predkosc w dol
+    float vDown = vz;                               // ujemna
+    float Tb = 0.25f;
+    float A = -vDown / 9.81f * 3.14159f / (2 * Tb);  // [g]
+    seg(Tb, [&](float x) { return 1.0f + A * sinf(3.14159f * x); });
+    // odbicie i koniec odbicia jak w cmj()
+    float T2 = 0.25f, unloadT = 0.05f;
+    float vGain = vTarget + 9.81f * unloadT / 2 - vz;
+    float B = vGain / 9.81f * 3.14159f / (2 * T2);
+    seg(T2, [&](float x) { return 1.0f + B * sinf(3.14159f * x); });
+    for (float t = 0; t < unloadT;) {
+      float d = step(); t += d;
+      float x = t / unloadT; if (x > 1) x = 1;
+      float sf = 1.0f - x;
+      float dEff = d - (t > unloadT ? t - unloadT : 0);
+      vz += (sf - 1.0f) * 9.81f * dEff;
+      push(sf, 0, d);
+    }
+    float vTo = vz;
+    float tf = 2 * vTo / 9.81f;
+    for (float t = 0; t < tf;) { float d = step(); t += d; push(0.03f * fabsf(n01(rng)), 0, d); }
+    softLand(landPeakG, 0.12f);
+    return vTo;
+  }
+
   // CMJ. Zwraca prawdziwa predkosc oderwania [m/s].
   // dropAtLand = o ile wyzej ladujemy niz sie odbijamy (skrzynia) [m]
   float cmj(float vTarget, float boxM = 0.0f, float lean = 0.35f, float softPeakG = 0.0f) {
@@ -213,6 +255,27 @@ int main() {
       float h = vTrue[i] * vTrue[i] / (2 * 9.81f) * 100;
       char n[80];
       snprintf(n, sizeof(n), "pas, miekkie ladowanie, skok %zu [cm]", i + 1);
+      check(n, out[i].heightM * 100, h, 2.5f);
+    }
+  }
+  // 5) Pas, test 2026-12-29 nr 2 ("X za krotki 127 ms 72%"): gleboki spadek
+  //    |a| przy szybkim zejsciu w dol, potem hamowanie ok. 1,7 g.
+  {
+    Sim s;
+    s.stand(1.5f);
+    float vs[3] = {2.5f, 2.7f, 2.6f};
+    float vTrue[3];
+    for (int i = 0; i < 3; i++) { vTrue[i] = s.cmjDeepDip(vs[i], 1.5f); s.stand(2.0f); }
+    JumpDetector d;
+    std::vector<Jump> out;
+    for (auto &q : s.out)
+      if (d.updateFull(q.ax, q.ay, q.az, q.gx, q.gy, q.gz, q.dt)) out.push_back(d.last);
+    check("pas, gleboki przysiad: liczba skokow", (float)out.size(), 3, 0);
+    check("pas, gleboki przysiad: odrzucone", (float)d.rejectCount, 0, 0);
+    for (size_t i = 0; i < out.size() && i < 3; i++) {
+      float h = vTrue[i] * vTrue[i] / (2 * 9.81f) * 100;
+      char n[80];
+      snprintf(n, sizeof(n), "pas, gleboki przysiad, skok %zu [cm]", i + 1);
       check(n, out[i].heightM * 100, h, 2.5f);
     }
   }

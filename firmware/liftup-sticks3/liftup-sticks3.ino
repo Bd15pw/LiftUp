@@ -1,18 +1,26 @@
-// LIFT UP - firmware dla M5StickS3 (wersja 3.3-sticks3)
+// LIFT UP - firmware dla M5StickS3 (wersja 4.0-sticks3)
 //
 // Co robi ta wersja:
 //  - menu na ekranie: LIFT / JUMP / RSI (RSI na razie "wkrotce"),
 //  - tryb LIFT: pomiar predkosci ciezaru (ten sam algorytm co na XIAO,
-//    pliki imu_fusion.h i rep_detector.h): srednia i szczytowa predkosc
+//    pliki imu_fusion.h, rep_detector.h, lift_pipeline.h): srednia i szczytowa predkosc
 //    fazy w gore, zakres ruchu, licznik powtorzen, spadek predkosci w serii,
-//  - tryb JUMP: wysokosc skoku z czasu lotu (jump_detector.h), urzadzenie
-//    na kostce albo sznurowadlach,
+//  - tryb JUMP: wysokosc skoku (jump_detector.h): urzadzenie na pasie
+//    (predkosc odbicia) albo na kostce (czas lotu),
 //  - wynik na ekranie + przez Bluetooth do aplikacji (ten sam protokol co
 //    na XIAO, wiec aplikacja vbt-tracker.html dziala bez zmian),
 //  - przez USB: podglad (DEBUG) i surowe dane CSV (RAW) do nagrywania.
 //  - od 3.3: start serii po ustawieniu sie (4 s spokoju -> pik + zielony
 //    ekran "GOTOWE"), zdjecie sztangi ze stojaka nie liczy sie jako
 //    powtorzenie, tempo (faza w dol / pauza / faza w gore) kazdego powtorzenia.
+//  - od 4.0 (poprawki po pierwszym tescie na silowni):
+//    * wolny ruch nie jest juz brany za bezruch (wczesniej predkosc wolnych
+//      powtorzen wychodzila zla i podobna dla wszystkich),
+//    * wynik powtorzenia od razu po dojsciu do gory (wczesniej po serii),
+//    * JUMP: na pasie wysokosc z predkosci odbicia (jak platforma
+//      dynamometryczna), na kostce z czasu lotu z lepszym wykrywaniem
+//      ladowania; B przytrzymaj 1 s = pas / kostka,
+//    * nagrywanie surowych danych w pamieci (komenda DUMP przez USB).
 //
 // Przyciski (A = KEY1, B = KEY2):
 //   MENU:  B = nastepna pozycja, A = wybierz
@@ -22,6 +30,7 @@
 //          B przytrzymaj 1 s = start z GORY (przysiad, lawka) / z DOLU
 //          (martwy ciag, wyciag, zarzut); zapamietywane po wylaczeniu
 //   JUMP:  A = nowa seria, B = powrot do menu
+//          B przytrzymaj 1 s = urzadzenie na PASIE / na KOSTCE (zapamietywane)
 //   Przycisk zasilania (bok): 1x = wlacz / restart, 2x szybko = wylacz.
 //
 // Komendy (Serial Monitor 115200, "New Line", albo BLE 19B10002):
@@ -29,10 +38,14 @@
 //   MODE - urzadzenie odsyla MODE:LIFT / MODE:JUMP / MODE:MENU,
 //   LIFT, JUMP - przejscie do trybu (z telefonu),
 //   START:GORA, START:DOL - skad zaczyna sie powtorzenie,
-//   HOLD:4 - ile sekund spokoju przed startem serii (0.5-10).
+//   HOLD:4 - ile sekund spokoju przed startem serii (0.5-10),
+//   PAS, KOSTKA - gdzie jest urzadzenie w trybie JUMP,
+//   DUMP - wyslij nagranie z pamieci (CSV), RECCLR - wyczysc nagranie.
 //
 // Bluetooth 19B10001 (tekst): REP:3,V:0.45,T:620 (LIFT),
-//   JUMP:2,H:34.5,T:530 (JUMP: wysokosc cm, czas lotu ms), MODE:..., READY itd.
+//   JUMP:2,H:34.5,T:530 (JUMP: wysokosc cm, czas lotu ms), zaraz po nim
+//   JX:L31.2,O34.5 (wysokosc z lotu i z predkosci odbicia, 0 = brak),
+//   PLACE:PAS / PLACE:KOSTKA, MODE:..., READY itd.
 //   SET:WAIT (czeka na ustawienie sie), SET:GO (gotowe, liczy powtorzenia),
 //   START:GORA / START:DOL, HOLD:4.0 (ustawienia).
 
@@ -41,12 +54,14 @@
 #include <BLEServer.h>
 #include <BLE2902.h>
 #include <Preferences.h>
-#include "imu_fusion.h"
-#include "rep_detector.h"
+#include "lift_pipeline.h"
 #include "jump_detector.h"
+#include "raw_recorder.h"
 
-const char *FW_VERSION = "3.3-sticks3";
-const uint8_t ALGO_VERSION = 3;   // 3 = start serii po ustawieniu sie + tempo
+const char *FW_VERSION = "4.0-sticks3";
+// 3 = start serii po ustawieniu sie + tempo
+// 4 = poprawka: wolny ruch nie jest brany za bezruch, wynik zaraz po powtorzeniu
+const uint8_t ALGO_VERSION = 4;
 Preferences prefs;                // ustawienia zapamietane po wylaczeniu
 
 // ---------------------------------------------------------------------------
@@ -89,11 +104,10 @@ class ControlCb : public BLECharacteristicCallbacks {
 // ---------------------------------------------------------------------------
 // Pomiar
 // ---------------------------------------------------------------------------
-liftup::Mahony fusion;
-liftup::RestDetector rest;
-liftup::RepDetector reps;
-float gyroBiasX = 0, gyroBiasY = 0, gyroBiasZ = 0;  // st/s
-bool isStill = false;
+liftup::LiftPipeline lift;              // caly tor pomiaru LIFT (lift_pipeline.h)
+liftup::RepDetector &reps = lift.reps;
+liftup::Mahony &fusion = lift.fusion;
+liftup::RecorderRing rec;               // nagrywanie surowych danych (raw_recorder.h)
 bool calibrated = false;
 
 uint32_t lastSampleUs = 0;
@@ -254,8 +268,10 @@ void setup() {
   M5.Speaker.setVolume(160);
 
   reps.quietWindow = 30;  // ok. 150 ms przy 200 Hz
+  rec.begin();            // nagrywanie surowych danych w pamieci
   prefs.begin("liftup", false);
   reps.startFromTop = prefs.getBool("fromTop", true);
+  jumps.onBelt = prefs.getBool("onBelt", true);
   reps.holdS = prefs.getFloat("holdS", 4.0f);
   reps.resetSet();
 
@@ -306,26 +322,17 @@ void calibrate() {
       delay(300);
       continue;
     }
-    gyroBiasX = sgx / N; gyroBiasY = sgy / N; gyroBiasZ = sgz / N;
     float ax = sax / N, ay = say / N, az = saz / N;
     float gRef = sqrtf(ax * ax + ay * ay + az * az);
-    rest.gRef = gRef;
-    reps.gRef = gRef;
-
-    fusion = liftup::Mahony();
-    if (az < 0) { fusion.q0 = 0; fusion.q1 = 1; }
-    fusion.kp = 20.0f;
-    for (int k = 0; k < 400; k++) fusion.update(ax, ay, az, 0, 0, 0, 0.005f, true);
-    fusion.kp = 2.0f;
-    rest.calmCount = 0;
-    reps.abortSegment();
+    lift.calibrate(ax, ay, az, sgx / N, sgy / N, sgz / N);
+    rec.addCal(ax, ay, az, sgx / N, sgy / N, sgz / N);
 
     Serial.print("Kalibracja OK. Grawitacja: ");
     Serial.print(gRef, 4);
     Serial.print(" g, bias zyro [dps]: ");
-    Serial.print(gyroBiasX, 2); Serial.print(", ");
-    Serial.print(gyroBiasY, 2); Serial.print(", ");
-    Serial.println(gyroBiasZ, 2);
+    Serial.print(lift.gyroBiasX, 2); Serial.print(", ");
+    Serial.print(lift.gyroBiasY, 2); Serial.print(", ");
+    Serial.println(lift.gyroBiasZ, 2);
     lastSampleUs = micros();
     rateStartUs = lastSampleUs;
     rateSamples = 0;
@@ -352,6 +359,7 @@ void newSet() {
   setJumpCount = 0;
   bestJump = 0;
   hasJump = false;
+  rec.event(liftup::REC_EV_NEWSET);
   sendStatus("RESET_OK");
   if (screen == SCR_LIFT) sendStatus("SET:WAIT");
   lastCalmShown = -1;
@@ -367,6 +375,7 @@ void onArmed() {
 
 void sendSettings() {
   sendText(reps.startFromTop ? "START:GORA" : "START:DOL");
+  sendText(jumps.onBelt ? "PLACE:PAS" : "PLACE:KOSTKA");
   char b[16];
   snprintf(b, sizeof(b), "HOLD:%.1f", reps.holdS);
   sendText(b);
@@ -379,8 +388,17 @@ void setStartFromTop(bool top) {
   newSet();
 }
 
+// JUMP: gdzie jest urzadzenie (pas = predkosc odbicia, kostka = czas lotu)
+void setOnBelt(bool belt) {
+  jumps.onBelt = belt;
+  prefs.putBool("onBelt", belt);
+  sendSettings();
+  screenDirty = true;
+}
+
 void goLift() {
   screen = SCR_LIFT;
+  rec.mode = liftup::REC_MODE_LIFT;
   screenDirty = true;
   if (!calibrated) calibrate();
   lastSampleUs = micros();
@@ -389,6 +407,7 @@ void goLift() {
 
 void goJump() {
   screen = SCR_JUMP;
+  rec.mode = liftup::REC_MODE_JUMP;
   screenDirty = true;
   lastSampleUs = micros();
   sendStatus("JUMP_READY");
@@ -461,7 +480,9 @@ void handleButtonsScreen() {
 
     case SCR_JUMP:
       if (M5.BtnA.wasClicked()) newSet();
-      if (M5.BtnB.wasClicked()) {
+      if (M5.BtnB.wasHold()) {
+        setOnBelt(!jumps.onBelt);
+      } else if (M5.BtnB.wasClicked()) {
         screen = SCR_MENU;
         screenDirty = true;
       }
@@ -490,40 +511,19 @@ void readSensor() {
     // zaczynamy od nastepnej ciszy.
     longGaps++;
     reps.abortSegment();
+    rec.event(liftup::REC_EV_GAP);
     dt = 0.05f;
   }
   processSample(ax, ay, az, gx, gy, gz, dt);
 }
 
 void processSample(float ax, float ay, float az, float gx, float gy, float gz, float dt) {
-  gx -= gyroBiasX;
-  gy -= gyroBiasY;
-  gz -= gyroBiasZ;
-
-  isStill = rest.update(ax, ay, az, gx, gy, gz);
-
-  float an = sqrtf(ax * ax + ay * ay + az * az);
-  bool accelOk = fabsf(an - rest.gRef) < 0.15f;
-  fusion.kp = isStill ? 5.0f : 0.5f;
-  fusion.update(ax, ay, az,
-                gx * liftup::DEG2RAD, gy * liftup::DEG2RAD, gz * liftup::DEG2RAD,
-                dt, accelOk);
-  float aVert = fusion.verticalAccel(ax, ay, az, rest.gRef);  // g
-
-  if (isStill) {
-    // W bezruchu powoli douczamy bias zyroskopu i grawitacje.
-    gyroBiasX += 0.01f * gx;
-    gyroBiasY += 0.01f * gy;
-    gyroBiasZ += 0.01f * gz;
-    rest.gRef += 0.002f * (an - rest.gRef);
-    reps.gRef = rest.gRef;
-  }
-
-  float gn = sqrtf(gx * gx + gy * gy + gz * gz);
+  rec.add(ax, ay, az, gx, gy, gz, dt);
   bool wasInSegment = reps.inSegment;
   uint16_t endedBefore = reps.segEnded;
-  int n = reps.update(aVert, an, gn, dt);
-  if (reps.justArmed) onArmed();
+  int n = lift.process(ax, ay, az, gx, gy, gz, dt);
+  float aVert = lift.lastAVert;
+  if (reps.justArmed) { onArmed(); rec.event(liftup::REC_EV_ARMED); }
   for (int i = 0; i < n; i++) onRep(reps.reps[i]);
   // pasek "ustaw sie" odswiezamy co 0,5 s
   if (reps.setState == liftup::RepDetector::WAIT_CALM) {
@@ -550,13 +550,14 @@ void processSample(float ax, float ay, float az, float gx, float gy, float gz, f
     snprintf(line, sizeof(line),
              "%lu,%.4f,%.4f,%.4f,%.2f,%.2f,%.2f,%.4f,%.3f,%d,%d\n",
              (unsigned long)((lastSampleUs - startUs) / 1000UL), ax, ay, az, gx, gy, gz,
-             aVert, reps.liveV, isStill ? 1 : 0, reps.quiet ? 1 : 0);
+             aVert, reps.liveV, lift.isStill ? 1 : 0, reps.quiet ? 1 : 0);
     Serial.print(line);
   }
 }
 
-// Tryb JUMP: tylko dlugosc wektora przyspieszenia, bez kalibracji
-// (wynik nie zalezy od tego, jak urzadzenie jest obrocone na nodze).
+// Tryb JUMP: bez kalibracji. Czas lotu z dlugosci wektora przyspieszenia
+// (nie zalezy od obrotu), predkosc odbicia liczona od spokojnego stania
+// (pion ustalany na nowo przed kazdym skokiem).
 void readSensorJump() {
   float ax, ay, az, gx, gy, gz;
   uint32_t us;
@@ -564,11 +565,12 @@ void readSensorJump() {
   float dt = (uint32_t)(us - lastSampleUs) * 1e-6f;
   lastSampleUs = us;
   if (dt <= 0) return;
-  if (dt > 0.05f) { longGaps++; dt = 0.05f; }
+  if (dt > 0.05f) { longGaps++; dt = 0.05f; rec.event(liftup::REC_EV_GAP); }
   float an = sqrtf(ax * ax + ay * ay + az * az);
   lastAccNorm = an;
+  rec.add(ax, ay, az, gx, gy, gz, dt);
   int stateBefore = jumps.state;
-  if (jumps.update(an, dt)) onJump(jumps.last);
+  if (jumps.updateFull(ax, ay, az, gx, gy, gz, dt)) onJump(jumps.last);
   if (jumps.rejectCount != shownRejects) onJumpRejected();
   if ((stateBefore == 0) != (jumps.state == 0)) screenDirty = true;   // napis "lot"
   rateSamples++;
@@ -608,6 +610,7 @@ void onJumpRejected() {
 
 // Nowy skok: ekran + Bluetooth + USB.
 void onJump(const liftup::Jump &j) {
+  rec.event(liftup::REC_EV_JUMP);
   float cm = j.heightM * 100.0f;
   hasJump = true;
   if (cm > bestJump) bestJump = cm;
@@ -622,11 +625,16 @@ void onJump(const liftup::Jump &j) {
   snprintf(txt, sizeof(txt), "JUMP:%u,H:%.1f,T:%u", j.number, cm,
            (unsigned)(j.flightS * 1000 + 0.5f));
   sendText(txt);
+  // obie metody: L = z czasu lotu, O = z predkosci odbicia (0 = brak) [cm]
+  snprintf(txt, sizeof(txt), "JX:L%.1f,O%.1f", j.hFlightM * 100, j.hTakeoffM * 100);
+  sendText(txt);
 
   if (Serial && mode != MODE_RAW) {
-    char line[128];
-    snprintf(line, sizeof(line), "# SKOK %u | wysokosc %.1f cm | lot %.0f ms | kontakt %.0f ms\n",
-             j.number, cm, j.flightS * 1000, j.contactS * 1000);
+    char line[160];
+    snprintf(line, sizeof(line),
+             "# SKOK %u | wynik %.1f cm (%s) | z lotu %.1f cm (lot %.0f ms) | z odbicia %.1f cm (v %.2f m/s) | kontakt %.0f ms\n",
+             j.number, cm, (jumps.onBelt && j.hTakeoffM > 0) ? "odbicie" : "lot",
+             j.hFlightM * 100, j.flightS * 1000, j.hTakeoffM * 100, j.vTakeoff, j.contactS * 1000);
     Serial.print(line);
   }
 }
@@ -643,6 +651,7 @@ static uint16_t clampU16(float x) {
 //   8-9 czas fazy w gore [ms], 10 wersja algorytmu, 11 flagi,
 //   12-13 czas fazy w dol [ms], 14-15 pauza na dole [ms] (od wersji 3)
 void onRep(const liftup::Rep &r) {
+  rec.event(liftup::REC_EV_REP);
   lastRep = r;
   hasRep = true;
   if (r.meanVel > bestVel) bestVel = r.meanVel;
@@ -832,7 +841,8 @@ void drawLift() {
 }
 
 void drawJump() {
-  drawTopBar(jumps.state != 0 ? "JUMP  * lot" : "JUMP");
+  drawTopBar(jumps.state != 0 ? (jumps.onBelt ? "JUMP pas  * lot" : "JUMP kostka  * lot")
+                              : (jumps.onBelt ? "JUMP pas" : "JUMP kostka"));
   const liftup::Jump &j = jumps.last;
   char buf[24];
   canvas.setTextDatum(top_left);
@@ -863,14 +873,20 @@ void drawJump() {
     canvas.drawString(buf, x, 62, &fonts::Font2);
     canvas.setTextColor(COL_DIM);
   } else if (hasJump) {
-    snprintf(buf, sizeof(buf), "lot %.0f ms", j.flightS * 1000);
+    // druga metoda dla porownania
+    if (jumps.onBelt && j.hTakeoffM > 0)
+      snprintf(buf, sizeof(buf), "z lotu %.1f", j.hFlightM * 100);
+    else if (jumps.onBelt)
+      snprintf(buf, sizeof(buf), "z lotu (stoj 1s!)");
+    else
+      snprintf(buf, sizeof(buf), "lot %.0f ms", j.flightS * 1000);
     canvas.drawString(buf, x, 46, &fonts::Font2);
     snprintf(buf, sizeof(buf), "max %.1f cm", bestJump);
     canvas.drawString(buf, x, 62, &fonts::Font2);
   } else {
-    canvas.drawString("Skacz!", x, 46, &fonts::Font2);
+    canvas.drawString(jumps.onBelt ? "Stoj 1 s, skacz" : "Skacz!", x, 46, &fonts::Font2);
     canvas.drawString("A: nowa seria", x, 62, &fonts::Font2);
-    canvas.drawString("B: menu", x, 78, &fonts::Font2);
+    canvas.drawString("B 1s: pas/kostka", x, 78, &fonts::Font2);
   }
 
   // slupki skokow (skala: najlepszy skok albo min. 60 cm)
@@ -970,6 +986,29 @@ void readSerialCommand() {
   }
 }
 
+// Wysyla cale nagranie z pamieci przez USB jako CSV (od najstarszej probki).
+void dumpRecording() {
+  bool wasEnabled = rec.enabled;
+  rec.enabled = false;   // nie dopisujemy w trakcie wysylania
+  Serial.print("# DUMP start | firmware "); Serial.print(FW_VERSION);
+  Serial.print(" | probek: "); Serial.println(rec.count);
+  Serial.println("dt_ms,ax_g,ay_g,az_g,gx_dps,gy_dps,gz_dps,flags");
+  char line[96];
+  for (uint32_t i = 0; i < rec.count; i++) {
+    const liftup::RecSample &r = rec.at(i);
+    snprintf(line, sizeof(line), "%.2f,%.4f,%.4f,%.4f,%.2f,%.2f,%.2f,%u\n", r.dt10us * 0.01f,
+             r.a[0] / 4096.0f, r.a[1] / 4096.0f, r.a[2] / 4096.0f,
+             r.g[0] / 16.0f, r.g[1] / 16.0f, r.g[2] / 16.0f, r.flags);
+    Serial.print(line);
+    if ((i & 1023) == 0) delay(1);   // oddech dla USB i watkow systemu
+  }
+  Serial.println("# DUMP end");
+  rec.enabled = wasEnabled;
+  lastSampleUs = micros();
+  reps.abortSegment();
+  rec.event(liftup::REC_EV_GAP);
+}
+
 void handleCommand(const char *cmd) {
   if (strcmp(cmd, "RAW") == 0) {
     mode = MODE_RAW;
@@ -1005,6 +1044,15 @@ void handleCommand(const char *cmd) {
       prefs.putFloat("holdS", h);
     }
     sendSettings();
+  } else if (strcmp(cmd, "PAS") == 0) {
+    setOnBelt(true);
+  } else if (strcmp(cmd, "KOSTKA") == 0) {
+    setOnBelt(false);
+  } else if (strcmp(cmd, "DUMP") == 0) {
+    dumpRecording();
+  } else if (strcmp(cmd, "RECCLR") == 0) {
+    rec.clear();
+    Serial.println("# nagranie wyczyszczone");
   } else if (strcmp(cmd, "CAL") == 0) {
     calibrate();
   } else if (strcmp(cmd, "INFO") == 0) {
@@ -1019,6 +1067,10 @@ void handleCommand(const char *cmd) {
     Serial.print("# start serii: "); Serial.println(reps.startFromTop ? "z gory" : "z dolu");
     Serial.print("# spokoj przed startem [s]: "); Serial.println(reps.holdS, 1);
     Serial.print("# odrzucone ruchy w gore bez zejscia: "); Serial.println(reps.noEccRejects);
+    Serial.print("# JUMP: urzadzenie na "); Serial.println(jumps.onBelt ? "pasie" : "kostce");
+    Serial.print("# nagranie w pamieci [s]: "); Serial.print(rec.seconds(), 0);
+    Serial.print(" z max "); Serial.print(rec.capacity * 0.005f, 0);
+    Serial.println(rec.inPsram ? " (PSRAM)" : " (zwykla pamiec - krotko)");
   } else {
     Serial.print("# Nieznana komenda: ");
     Serial.println(cmd);

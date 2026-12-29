@@ -92,6 +92,7 @@ int main() {
     s.stand(1.0f);
     for (float f : flights) { s.jump(f); s.stand(1.5f); }
     JumpDetector d;
+    d.onBelt = false;   // symulacja kostki
     std::vector<Jump> out;
     for (size_t i = 0; i < s.a.size(); i++)
       if (d.update(s.a[i], s.dt[i])) out.push_back(d.last);
@@ -112,6 +113,7 @@ int main() {
     Sim s;
     s.stand(1.0f); s.walk(10.0f); s.stand(1.0f);
     JumpDetector d;
+    d.onBelt = false;   // symulacja kostki
     int n = 0;
     for (size_t i = 0; i < s.a.size(); i++) n += d.update(s.a[i], s.dt[i]);
     check("chodzenie: liczba skokow", (float)n, 0, 0);
@@ -123,6 +125,7 @@ int main() {
     for (int i = 0; i < 5; i++) { s.jump(0.45f, 6.0f); }
     s.stand(1.0f);
     JumpDetector d;
+    d.onBelt = false;   // symulacja kostki
     int n = 0;
     for (size_t i = 0; i < s.a.size(); i++) n += d.update(s.a[i], s.dt[i]);
     check("5 skokow pod rzad: liczba", (float)n, 5, 0);
@@ -137,6 +140,7 @@ int main() {
     s.jump(0.60f, 6.0f, 2.5f, 0.35f);
     s.stand(1.5f);
     JumpDetector d;
+    d.onBelt = false;   // symulacja kostki
     std::vector<Jump> out;
     for (size_t i = 0; i < s.a.size(); i++)
       if (d.update(s.a[i], s.dt[i])) out.push_back(d.last);

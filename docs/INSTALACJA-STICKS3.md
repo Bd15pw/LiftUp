@@ -98,17 +98,27 @@ Najczęstsze błędy:
 
 ## 9. Test trybu JUMP
 
-1. Przyczep urządzenie mocno do **kostki** albo **sznurowadeł** (np. rzep, taśma). Nie może się luźno ruszać, bo luźne urządzenie „podskakuje” samo i psuje pomiar.
-2. W menu wybierz **JUMP** (B, potem A). Tu nie ma kalibracji, a ułożenie urządzenia na nodze nie ma znaczenia.
-3. Stań spokojnie i skacz w górę jak zwykle (z zamachem rąk albo bez).
+> **Od wersji 4.0 zalecane miejsce to PAS (biodro), nie kostka.** Na kostce nogi ruszają się w locie (podkurczanie), urządzenie brało to za lądowanie i wyniki wychodziły za niskie (u Ciebie ok. 20 cm).
+
+Urządzenie ma dwa ustawienia (na ekranie JUMP: **przytrzymaj B 1 s**, albo przyciski **Pas / Kostka** w aplikacji; zapamiętuje po wyłączeniu):
+- **PAS** (domyślnie): urządzenie mocno przy pasku spodni albo na pasie, z boku biodra. Wysokość liczona z **prędkości odbicia** (tak liczą platformy dynamometryczne). Przed każdym skokiem **stój spokojnie 1–2 s**. Sposób lądowania nie ma znaczenia, można nawet skakać na skrzynię.
+- **KOSTKA**: wysokość z **czasu lotu** (jak mata do skoków). Ląduj na prostych nogach, nie skacz na skrzynię.
+
+1. Przyczep urządzenie mocno (rzep, taśma, klips na pas). Nie może się luźno ruszać, bo luźne urządzenie „podskakuje” samo i psuje pomiar.
+2. W menu wybierz **JUMP** (B, potem A). Tu nie ma kalibracji, a ułożenie urządzenia nie ma znaczenia. U góry ekranu widać `JUMP pas` albo `JUMP kostka`.
+3. Stój spokojnie 1–2 s, potem skacz w górę (z zamachem rąk albo bez).
 4. Po wylądowaniu na ekranie pojawi się:
    - duża liczba: **wysokość skoku w cm**,
-   - **SKOKI** (licznik), **lot** (czas w powietrzu w ms), **max** (najlepszy skok w serii),
+   - **SKOKI** (licznik), **max** (najlepszy skok w serii),
+   - na pasie: **z lotu** = wynik drugą metodą, dla porównania (przy lądowaniu na prostych nogach obie liczby powinny być blisko siebie). Napis `z lotu (stoj 1s!)` znaczy, że przed skokiem nie było spokojnego stania i wynik jest tylko z czasu lotu,
+   - na kostce: **lot** (czas w powietrzu w ms),
    - na dole słupki skoków (zielony = najlepszy albo blisko niego).
 5. Przyciski: **A** = nowa seria, **B** = menu.
 6. U góry pojawia się „* lot”, gdy urządzenie uważa, że jesteś w powietrzu.
 
-Jak to liczy: mierzy czas lotu (od oderwania stóp do lądowania) i z tego liczy wysokość. Tak samo robią maty do skoków. Żeby wynik był dokładny:
+Uwaga o skrzyni: wskoczenie na skrzynię 50 cm **nie znaczy**, że wyskok to 50 cm. Przy skoku na skrzynię podkurczasz nogi, więc stopy idą w górę dużo bardziej niż biodra. Skok 50 cm na skrzynię to zwykle ok. 30–40 cm wyskoku (CMJ). Do porównania lepszy jest skok w miejscu.
+
+Jak to liczy na kostce: mierzy czas lotu (od oderwania stóp do lądowania) i z tego liczy wysokość. Tak samo robią maty do skoków. Żeby wynik był dokładny:
 - **ląduj na palcach i z prostymi nogami**, tak jak się odbijasz. Jeśli podkurczysz nogi przed lądowaniem, lot się wydłuży i wynik będzie za wysoki (na macie tak samo),
 - nie skacz w przód, tylko w górę.
 
@@ -183,12 +193,12 @@ Przy starcie z dołu pierwsze powtórzenie nie ma fazy w dół (ciężar leżał
 
 ### Test gotowości (3 skoki CMJ)
 
-1. Urządzenie na kostce, tak jak w trybie JUMP. Połącz telefon.
+1. Urządzenie **na pasie** (od wersji 4.0). Połącz telefon.
 2. Aplikacja → zakładka **JUMP** → **Start testu**. Urządzenie samo przejdzie w tryb JUMP.
-3. 3 skoki CMJ: ręce na biodrach, szybkie ugięcie nóg i skok na maksa. 10 do 15 s przerwy między skokami.
+3. 3 skoki CMJ: ręce na biodrach, **1–2 s spokojnego stania**, szybkie ugięcie nóg i skok na maksa. 10 do 15 s przerwy między skokami.
 4. Po 3. skoku aplikacja pokaże wynik i zapisze go w historii.
 
-Pierwsze 3 testy zbierają Twoją średnią. Od 4. testu aplikacja porównuje średnią z 3 skoków z Twoją średnią z ostatnich 10 testów:
+Aplikacja porównuje tylko testy zrobione tą samą metodą i firmware 4.0 lub nowszym (stare wyniki z kostki były zaniżone). Dlatego po aktualizacji średnia zbiera się od nowa. Pierwsze 3 testy zbierają Twoją średnią. Od 4. testu aplikacja porównuje średnią z 3 skoków z Twoją średnią z ostatnich 10 testów:
 - **+5 % i więcej**: ŚWIETNA FORMA,
 - **od -5 % do +5 %**: ŚWIEŻY (norma),
 - **od -10 % do -5 %**: LEKKO ZMĘCZONY,
@@ -199,3 +209,22 @@ To progi na start. Po kilku tygodniach testów można je dopasować do Ciebie. �
 ### Nowe komendy (Serial Monitor albo Bluetooth)
 
 `START:GORA`, `START:DOL`, `HOLD:4` (sekundy spokoju), `LIFT`, `JUMP` (przejście do trybu). `INFO` pokazuje też te ustawienia i licznik odrzuconych ruchów w górę bez zejścia.
+
+## 13. Wersja 4.0: poprawki po pierwszym teście na siłowni
+
+**Prędkość sztangi.** W wersji 3.3 wolny, równy ruch (np. powolne schodzenie w przysiadzie) wyglądał dla urządzenia jak bezruch. Część ruchu znikała z obliczeń i prędkości wychodziły błędne, często podobne dla wszystkich powtórzeń. Teraz bezruch to tylko taki moment, w którym policzona prędkość jest bliska zera. Na symulacji wolne i szybkie powtórzenia w jednej serii wychodzą poprawnie (np. 0,93 / 0,41 / 0,25 m/s zamiast podobnych liczb).
+
+**Wynik na żywo.** Wynik powtórzenia jest teraz ok. 0,1–0,2 s po dojściu do góry (wcześniej dopiero po serii). Najdokładniej wychodzi, gdy u góry na chwilę się zatrzymasz (zwykły oddech wystarczy). Bez zatrzymania też działa, wynik pojawia się, gdy zaczniesz schodzić.
+
+**Nagrywanie w pamięci.** Urządzenie w trybie LIFT i JUMP zapisuje ostatnie minuty surowych danych w pamięci (dopóki go nie wyłączysz). Dzięki temu możesz po treningu przesłać mi dokładnie to, co się działo, a ja sprawdzę na komputerze, co urządzenie policzyło, i dostroję progi bez zgadywania. Jak pobrać nagranie:
+1. Po treningu **nie wyłączaj** urządzenia (po wyłączeniu nagranie znika).
+2. Podłącz je kablem do Maca. Zamknij Serial Monitor w Arduino IDE.
+3. W Terminalu, w folderze projektu (jedna komenda):
+   ```
+   python3 tools/record_raw.py /dev/cu.usbmodem14201 trening.csv --dump
+   ```
+   Spodziewaj się: `# DUMP start ...`, potem licznik próbek i na końcu `Zapisano ... probek`. Plik `trening.csv` wyślij mi.
+
+Ile minut mieści pamięć, pokazuje komenda `INFO` w Serial Monitorze (linia `nagranie w pamieci`). Jeśli jest tam „zwykla pamiec - krotko”, w Arduino IDE włącz **Tools → PSRAM → OPI PSRAM** (jeśli taka opcja jest) i wgraj ponownie. Przy teście na siłowni zapisz sobie, co robiłeś po kolei (np. „przysiad 60 kg ×5: 2 wolne, 3 szybkie; potem 3 skoki”), wtedy łatwiej porównać.
+
+Nowe komendy: `PAS`, `KOSTKA` (miejsce urządzenia w JUMP), `DUMP` (wyślij nagranie), `RECCLR` (wyczyść nagranie).

@@ -62,6 +62,15 @@ class JumpTakeoff {
   float stillGyroDps = 12.0f;  // i obrot ponizej [st/s]
   float stillS = 0.4f;         // tyle spokoju = punkt startowy (v = 0) [s]
   float takeoffG = 0.10f;      // |a| ponizej = juz w powietrzu [g]
+  // Na biodrze w locie |a| nie zawsze spada do 0,1 g (podkurczenie nog przy
+  // skoku na skrzynie obraca miednice, pas lekko podskakuje). Wtedy bierzemy
+  // najnizszy punkt |a| po przejsciu ponizej candG (test 2026-12-29: skrzynia
+  // 30 cm, wyniki 18 i 7 cm - drugi to juz czas lotu, bo odbicie nie zostalo
+  // zlapane).
+  float candG = 0.45f;
+  float candMaxS = 0.10f;      // tyle po przejsciu ponizej candG szukamy minimum [s]
+  float minVUp = 0.8f;         // oderwanie tylko przy predkosci w gore [m/s]
+                               // (zamach rekami przed skokiem daje ok. 0,5)
   float maxMoveS = 3.0f;       // od spokoju do oderwania max [s] (dryf)
 
   float v = 0;                 // biezaca pionowa predkosc [m/s]
@@ -91,6 +100,7 @@ class JumpTakeoff {
           moveT_ = 0;
           captured = false;
           inAir_ = false;
+          cand_ = false;
         }
       }
       prevAn_ = an;
@@ -115,8 +125,30 @@ class JumpTakeoff {
     // oderwanie: |a| przechodzi ponizej takeoffG (interpolacja w probce)
     // (tylko przy ruchu w gore - w czasie szybkiego zejscia w dol |a| tez
     // spada, ale predkosc jest wtedy ujemna)
-    if (!inAir_ && an < takeoffG && prevAn_ >= takeoffG && v > 0.5f) {
+    if (!inAir_ && !cand_ && an < candG && prevAn_ >= candG && v > minVUp) {
+      // poczatek konca odbicia: szukamy najnizszego |a|
+      cand_ = true;
+      candT_ = t;
+      candMinA_ = an; candMinV_ = v; candMinT_ = t;
+    } else if (cand_ && !inAir_ && an >= takeoffG) {
+      if (an < candMinA_) { candMinA_ = an; candMinV_ = v; candMinT_ = t; }
+      // minimum minelo (|a| wyraznie rosnie) albo za dlugo: oderwanie w minimum
+      if (an > candMinA_ + 0.05f || t - candT_ > candMaxS) {
+        // |a| przestalo spadac = to juz lot (tylko "podloga" nie jest zerem),
+        // wiec bez doliczania reszty odbicia
+        vTakeoff = candMinV_;
+        takeoffT = candMinT_;
+        inAir_ = true;
+        captured = true;
+        tracking = false;
+        cand_ = false;
+        prevAn_ = an;
+        return;
+      }
+    }
+    if (!inAir_ && an < takeoffG && prevAn_ >= takeoffG && v > minVUp) {
       inAir_ = true;
+      cand_ = false;
       float f = (prevAn_ != an) ? (prevAn_ - takeoffG) / (prevAn_ - an) : 1.0f;
       if (f < 0) f = 0;
       if (f > 1) f = 1;
@@ -145,6 +177,9 @@ class JumpTakeoff {
   float stillRun_ = 0, moveT_ = 0;
   float prevAn_ = 1.0f;
   bool inAir_ = false;
+  bool cand_ = false;
+  double candT_ = 0, candMinT_ = 0;
+  float candMinA_ = 1, candMinV_ = 0;
 };
 
 class JumpDetector {
@@ -206,11 +241,9 @@ class JumpDetector {
       case 0: {  // na ziemi
         if (accNormG > pushG) lastPushT_ = t_;
         if (t_ < cooldownUntil_) break;
-        // Na pasie, gdy znamy predkosc (bylo spokojne stanie): oderwanie
-        // tylko przy ruchu w gore. Spadek |a| przy szybkim zejsciu w dol
-        // przed skokiem ma predkosc ujemna - to nie lot.
-        bool upOk = !onBelt || !takeoff.tracking || takeoff.v > 0.5f;
-        if (accNormG < flightG && prevA_ >= flightG && upOk &&
+        // (Wykrywanie lotu celowo NIE zalezy od liczonej predkosci: gdyby
+        // predkosc byla zle policzona, skoki znikalyby bez sladu.)
+        if (accNormG < flightG && prevA_ >= flightG &&
             t_ - lastPushT_ < pushWindowS) {
           // oderwanie: dokladny moment przeciecia progu (interpolacja)
           takeoffT_ = crossTime(prevA_, accNormG, flightG, dt);
@@ -328,7 +361,14 @@ class JumpDetector {
     lastLandT_ = landT_;
     if (flight < minFlightS) { reject(REJ_SHORT, flight); return false; }
     if (flight > maxFlightS) { reject(REJ_LONG, flight); return false; }
-    if (lowTime_ < minLowFraction * flight) { reject(REJ_NOT_FREEFALL, flight); return false; }
+    if (lowTime_ < minLowFraction * flight) {
+      // Na pasie krotki "lot" z malym udzialem niewazkosci to ruch przed
+      // skokiem (zamach, zejscie w dol), nie skok: bez komunikatu i bez
+      // przerwy, zeby prawdziwe oderwanie chwile pozniej bylo zlapane.
+      if (onBelt && flight < 0.25f) { cooldownUntil_ = 0; lastLandT_ = prevLand; return false; }
+      reject(REJ_NOT_FREEFALL, flight);
+      return false;
+    }
     last.number = ++jumpTotal;
     last.flightS = flight;
     last.hFlightM = 9.81f * flight * flight / 8.0f;

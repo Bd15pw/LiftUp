@@ -120,9 +120,18 @@ struct Sim {
     return vTo;
   }
 
+  // Zejscie ze skrzyni: krotki spadek (|a| ok. 0,2 g, predkosc w dol),
+  // ladowanie z uderzeniem.
+  void stepDown() {
+    for (float t = 0; t < 0.15f;) { float d = step(); t += d; push(1.0f - 0.4f * sinf(3.14159f * t / 0.15f), 0, d); }
+    for (float t = 0; t < 0.25f;) { float d = step(); t += d; push(0.2f + 0.05f * fabsf(n01(rng)), 0, d); }
+    for (float t = 0; t < 0.3f;) { float d = step(); t += d; float k = t / 0.3f; push(1.0f + 1.5f * expf(-12 * k) * cosf(15 * k), 0, d); }
+  }
+
   // CMJ. Zwraca prawdziwa predkosc oderwania [m/s].
   // dropAtLand = o ile wyzej ladujemy niz sie odbijamy (skrzynia) [m]
-  float cmj(float vTarget, float boxM = 0.0f, float lean = 0.35f, float softPeakG = 0.0f) {
+  float cmj(float vTarget, float boxM = 0.0f, float lean = 0.35f, float softPeakG = 0.0f,
+            float floorG = 0.0f) {
     vz = 0;
     // 1) zejscie w dol 0,5 s: z = -0.15 (1 - cos), pochylenie do lean
     float T1 = 0.5f;
@@ -149,7 +158,7 @@ struct Sim {
     for (float t = 0; t < unloadT;) {
       float d = step(); t += d;
       float x = t / unloadT; if (x > 1) x = 1;
-      float sf = 1.0f - x;
+      float sf = 1.0f - x * (1.0f - floorG);
       // predkosc oderwania liczymy dokladnie do konca rampy (sf = 0);
       // dalej to juz lot
       float dEff = d - (t > unloadT ? t - unloadT : 0);
@@ -160,7 +169,11 @@ struct Sim {
     // 4) lot do wysokosci boxM: z(t) = vTo t - g t^2/2 = boxM (opadanie)
     float disc = vTo * vTo - 2 * 9.81f * boxM;
     float tf = (vTo + sqrtf(disc > 0 ? disc : 0)) / 9.81f;
-    for (float t = 0; t < tf;) { float d = step(); t += d; push(0.03f * fabsf(n01(rng)), 0, d); }
+    for (float t = 0; t < tf;) {
+      float d = step(); t += d;
+      // floorG: na biodrze w locie |a| nie spada do zera (podkurczenie nog)
+      push(floorG + 0.03f * fabsf(n01(rng)), 0, d);
+    }
     // 5) ladowanie
     if (softPeakG > 0) { softLand(softPeakG, 0.12f); return vTo; }
     for (float t = 0; t < 0.3f;) {
@@ -277,6 +290,32 @@ int main() {
       char n[80];
       snprintf(n, sizeof(n), "pas, gleboki przysiad, skok %zu [cm]", i + 1);
       check(n, out[i].heightM * 100, h, 2.5f);
+    }
+  }
+  // 6) Pas, test 2026-12-29 nr 3: skok na skrzynie 30 cm (wyniki 18 i 7 cm,
+  //    potem nic). W locie |a| na biodrze tylko do ok. 0,2 g, po kazdym
+  //    skoku zejscie ze skrzyni.
+  {
+    Sim s;
+    s.stand(1.5f);
+    float vs[3] = {2.6f, 2.8f, 2.7f};
+    float vTrue[3];
+    for (int i = 0; i < 3; i++) {
+      vTrue[i] = s.cmj(vs[i], 0.30f, 0.45f, 1.6f, 0.22f);
+      s.stand(1.0f);
+      s.stepDown();
+      s.stand(1.5f);
+    }
+    JumpDetector d;
+    std::vector<Jump> out;
+    for (auto &q : s.out)
+      if (d.updateFull(q.ax, q.ay, q.az, q.gx, q.gy, q.gz, q.dt)) out.push_back(d.last);
+    check("skrzynia 30 cm: liczba skokow", (float)out.size(), 3, 0);
+    for (size_t i = 0; i < out.size() && i < 3; i++) {
+      float h = vTrue[i] * vTrue[i] / (2 * 9.81f) * 100;
+      char n[80];
+      snprintf(n, sizeof(n), "skrzynia 30 cm, skok %zu: z predkosci odbicia [cm]", i + 1);
+      check(n, out[i].hTakeoffM * 100, h, 3.0f);
     }
   }
   printf(fails ? "\nBLEDY: %d\n" : "\nWszystko OK\n", fails);
